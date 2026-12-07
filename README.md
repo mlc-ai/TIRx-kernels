@@ -193,6 +193,15 @@ Grouped by the FlashInfer Python entry point each port backs.
   [`msa_sparse_atten_fwd_nvfp4_kv_sm100`](tirx_kernels/ported/msa/sparse_atten_fwd_nvfp4_kv.py),
   [`msa_sparse_atten_fwd_combine_sm100`](tirx_kernels/ported/msa/sparse_atten_fwd_combine.py)
 
+### TIRx harness ports
+
+- **Attention and model execution:**
+  [`rubin_dense_prefill`](tirx_kernels/ported/tirx_harness/rubin_dense_prefill.py) ⟨sm_107a⟩,
+  [`rubin_dsa_indexer`](tirx_kernels/ported/tirx_harness/rubin_dsa_indexer.py) ⟨sm_107a⟩,
+  [`rubin_flash_next_tp4`](tirx_kernels/ported/tirx_harness/rubin_flash_next_tp4.py) ⟨sm_107a⟩,
+  [`rubin_paged_decode`](tirx_kernels/ported/tirx_harness/rubin_paged_decode.py) ⟨sm_107a⟩,
+  [`rubin_qsa_prefill`](tirx_kernels/ported/tirx_harness/rubin_qsa_prefill.py) ⟨sm_107a⟩
+
 ## Performance
 
 Per-workload numbers — our kernel time, every reference impl, and the
