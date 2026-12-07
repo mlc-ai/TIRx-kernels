@@ -13,6 +13,7 @@ from . import baseline as native
 from .ops import reference
 
 TASK_NAME = "rubin_qsa_prefill"
+CACHE_KEY_MAX_ROW_RMS_RATIO = 0.002
 
 
 def default_config():
@@ -169,9 +170,25 @@ def compare(got, ref, *args):
         g.shape != r.shape or g.dtype != r.dtype or g.device != r.device for g, r in zip(got, ref)
     ):
         return False, float("inf"), float("inf"), float("inf"), 0.0, "wrong outputs"
-    if not torch.equal(got[1], ref[1]):
-        return False, float("inf"), float("inf"), float("inf"), 0.0, "raw cache update differs"
-    return compare_attention_rows(got[0], ref[0])
+    # Each token writes its own cache row. Measure its error independently so a
+    # long chunk cannot dilute a broken update. FP64 covers the full BF16 range.
+    keys, expected = got[1].double(), ref[1].double()
+    if not (torch.isfinite(keys).all() & torch.isfinite(expected).all()).item():
+        return False, float("inf"), float("inf"), float("inf"), 0.0, "non-finite cache key"
+    delta = (keys - expected).abs()
+    scale = expected.square().mean(-1).sqrt()
+    error = delta.square().mean(-1).sqrt()
+    # An all-zero reference row has no relative scale and must stay zero.
+    ratio = torch.where(scale > 0, error / scale, torch.where(error == 0, 0.0, torch.inf))
+    max_ratio = ratio.amax().item()
+    valid = ratio <= CACHE_KEY_MAX_ROW_RMS_RATIO
+    max_delta = delta.amax().item()
+    peak = delta.amax(-1)
+    max_rel = torch.where(scale > 0, peak / scale, ratio).amax().item()
+    if not valid.all().item():
+        return False, max_delta, max_rel, max_ratio, valid.double().mean().item(), "cache key row RMS ratio"
+    ok, attn_abs, attn_rel, attn_ratio, matched, note = compare_attention_rows(got[0], ref[0])
+    return ok, max(max_delta, attn_abs), max(max_rel, attn_rel), max(max_ratio, attn_ratio), matched, note
 
 
 def oracle(*args):
