@@ -3,10 +3,13 @@
 
 """Signed DSA scoring with stable top-k selection."""
 
+import sys
+
 import torch
 
 import tirx_kernels.tirx_lite as txl
-from tirx_kernels.runner import compile_kernel
+from tirx_kernels.dsa_indexer._dsa_indexer import benchmark
+from tirx_kernels.runner import backend_config_key, compile_kernel, resolve_backend_config
 
 KERNEL_META = {
     "name": "rubin_dsa_indexer",
@@ -401,7 +404,7 @@ def _row_base_count(ri, row):
 
 _LDM4 = txl.ptx.ldmatrix.sync.aligned.m8n8.x4.shared.b16
 
-def _make_local_tma(N, B, S):
+def _make_local_tma(N, B, S, *, backend_config=_BACKEND):
 
     assert N <= 128
     MT = (N + 15) // 16
@@ -422,7 +425,7 @@ def _make_local_tma(N, B, S):
 
             launch=txl.cuda.LaunchConfig(grid=NQ, block=THREADS, cluster=NQ),
             kernel_attrs=txl.cuda.KernelAttributes(min_blocks_per_sm=1),
-            backend_config=_BACKEND,
+            backend_config=backend_config,
         )
         row = txl.cta_id()
         tid = txl.thread_id()
@@ -608,7 +611,7 @@ def _make_local_tma(N, B, S):
     }
     return txl.kernel()(kern)
 
-def _make_global(N, B, S, R=8):
+def _make_global(N, B, S, R=8, *, backend_config=_BACKEND):
     NT = (N + 127) // 128
 
     SEL = N > B + 1
@@ -658,13 +661,13 @@ def _make_global(N, B, S, R=8):
             txl.device_entry(
                 launch=txl.cuda.LaunchConfig(grid=G, block=THREADS, cluster=NT),
                 kernel_attrs=txl.cuda.KernelAttributes(min_blocks_per_sm=1),
-                backend_config=_BACKEND,
+                backend_config=backend_config,
             )
         else:
             txl.device_entry(
                 launch=txl.cuda.LaunchConfig(grid=G, block=THREADS),
                 kernel_attrs=txl.cuda.KernelAttributes(min_blocks_per_sm=1),
-                backend_config=_BACKEND,
+                backend_config=backend_config,
             )
         cta = txl.cta_id()
         tile = cta % NT
@@ -1421,7 +1424,7 @@ def _d1_score(accv, wv2):
     txl.ptx.add.rn.f32(res, tlo, thi)
     return res
 
-def _make_d1(N, B, S, TPC, CL):
+def _make_d1(N, B, S, TPC, CL, *, backend_config=_BACKEND):
 
     R = 2
     NCOL = R * H
@@ -1451,7 +1454,7 @@ def _make_d1(N, B, S, TPC, CL):
         txl.device_entry(
             launch=txl.cuda.LaunchConfig(grid=G, block=THREADS, cluster=CL),
             kernel_attrs=txl.cuda.KernelAttributes(min_blocks_per_sm=1),
-            backend_config=_BACKEND,
+            backend_config=backend_config,
         )
         cta = txl.cta_id()
         rank = cta % CL
@@ -1698,7 +1701,7 @@ def _row_base_count_sel(ri, row):
         txl.assign(count, txl.Select(inseg, cc, count))
     return base, count
 
-def _make_d1h(N, B, S, CL):
+def _make_d1h(N, B, S, CL, *, backend_config=_BACKEND):
 
     R = 2
     NCOL = R * H
@@ -1727,7 +1730,7 @@ def _make_d1h(N, B, S, CL):
         txl.device_entry(
             launch=txl.cuda.LaunchConfig(grid=G, block=THREADS, cluster=CL),
             kernel_attrs=txl.cuda.KernelAttributes(min_blocks_per_sm=1),
-            backend_config=_BACKEND,
+            backend_config=backend_config,
         )
         cta = txl.cta_id()
         rank = cta % CL
@@ -1958,23 +1961,24 @@ def _rows_per_cta(N, B):
         return 2
     return 4 if NT * 4 <= 200 else 8
 
-def _get(N, B, S):
-    key = (N, B, S)
+def _get(N, B, S, backend_config=_BACKEND):
+    key = (backend_config_key(backend_config), N, B, S)
     if key not in _CACHE:
         if N <= 128:
-            kk = _make_local_tma(N, B, S)
-            _CACHE[key] = ("local", compile_kernel(kk.func, backend_config=_BACKEND), 0)
+            kk = _make_local_tma(N, B, S, backend_config=backend_config)
+            _CACHE[key] = ("local", compile_kernel(kk.func, backend_config=backend_config), 0)
         elif _d1_layout(N, B) is not None:
             tpc, cl = _d1_layout(N, B)
 
-            kk = _make_d1h(N, B, S, cl) if tpc == 1 else _make_d1(N, B, S, tpc, cl)
-            _CACHE[key] = ("local", compile_kernel(kk.func, backend_config=_BACKEND), 0)
+            kk = _make_d1h(N, B, S, cl, backend_config=backend_config) if tpc == 1 else _make_d1(N, B, S, tpc, cl, backend_config=backend_config)
+            _CACHE[key] = ("local", compile_kernel(kk.func, backend_config=backend_config), 0)
         else:
-            kk, G = _make_global(N, B, S, _rows_per_cta(N, B))
-            _CACHE[key] = ("global", compile_kernel(kk.func, backend_config=_BACKEND), G)
+            kk, G = _make_global(N, B, S, _rows_per_cta(N, B), backend_config=backend_config)
+            _CACHE[key] = ("global", compile_kernel(kk.func, backend_config=backend_config), G)
     return _CACHE[key]
 
-def setup(data, budget):
+def setup(data, budget, *, backend_config=None):
+    backend_config = resolve_backend_config(backend_config, defaults=_BACKEND)
     q, k, w = data["q"], data["k"], data["w"]
     cu_q, cu_k, offsets = data["cu_q"], data["cu_k"], data["offsets"]
     ids, scores = data["ids"], data["scores"]
@@ -1982,7 +1986,7 @@ def setup(data, budget):
     B = int(budget)
     S = offsets.shape[0]
     assert q.shape == (NQ, H, D) and w.shape == (NQ, H) and ids.shape == (NQ, B)
-    path, ex, G = _get(N, B, S)
+    path, ex, G = _get(N, B, S, backend_config)
     if path == "local":
 
         def call():
@@ -2009,19 +2013,22 @@ def setup(data, budget):
     return call
 
 
+def precompile(axes, backend_config):
+    config = resolve_backend_config(backend_config, defaults=_BACKEND)
+    _get(axes["length"], axes["budget"], 1, config)
+
+
 CONFIGS = [{"label": "full_suite"}]
+BENCH_CONFIGS = [{"label": e["id"], "case": e["id"]} for e in benchmark.make_workloads() if e["timed"]]
 
 
-def run_test(*, compare_baseline=False, **kwargs):
-    """Run all correctness gates. Set compare_baseline=True to also time the baseline."""
-    from tirx_kernels.dsa_indexer._dsa_indexer import benchmark
-    from tirx_kernels.dsa_indexer import rubin_dsa_indexer as candidate
+def run_test(*, backend_config=None, compare_baseline=False):
+    from tirx_kernels.bench._workload_checks import check_suite
 
-    rows = benchmark.run_suite(
-        compare_baseline=compare_baseline,
-        candidate_fn=benchmark.tirx_run,
-        candidate_prepare_fn=lambda *args: benchmark.tirx_prepare(candidate, *args),
-    )
-    if not rows or not all(row["passed"] for row in rows):
-        raise AssertionError("Workload correctness check failed")
-    return rows
+    return check_suite(benchmark, sys.modules[__name__], backend_config, compare_baseline)
+
+
+def prepare_bench(*, case, backend_config=None):
+    from tirx_kernels.bench._workload_checks import prepare_case
+
+    return prepare_case(benchmark, sys.modules[__name__], case, backend_config)

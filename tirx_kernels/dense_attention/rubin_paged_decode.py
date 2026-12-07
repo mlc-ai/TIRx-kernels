@@ -6,11 +6,18 @@
 import bisect
 import math
 import shutil
+import sys
 
 import torch
 
 import tirx_kernels.tirx_lite as txl
-from tirx_kernels.runner import compile_kernel
+from tirx_kernels.dense_attention._paged_decode import benchmark
+from tirx_kernels.runner import (
+    cache_backend_config,
+    compile_kernel,
+    hardware_num_sms,
+    resolve_backend_config,
+)
 
 KERNEL_META = {
     "name": "rubin_paged_decode",
@@ -87,7 +94,7 @@ def _bar_wait(bar_ptr, phase):
     with txl.while_(done == txl.uint32(0)):
         txl.ptx["mbarrier.test_wait.parity.acquire.cta.shared::cta.b64"](done, bar_ptr, txl.cast(phase, "uint32"))
 
-def _build_partial():
+def _build_partial(*, backend_config=BACKEND):
     @txl.kernel()
     def paged_partial(
         q: txl.Tensor((txl.int32(), NH, HD), "bfloat16"),
@@ -108,7 +115,7 @@ def _build_partial():
         txl.device_entry(
             launch=txl.cuda.LaunchConfig(grid=nph * NKV, block=NCW * 32),
             kernel_attrs=txl.cuda.KernelAttributes(min_blocks_per_sm=1),
-            backend_config=BACKEND,
+            backend_config=backend_config,
         )
         cta = txl.cta_id()
         warp = txl.warp_id()
@@ -445,7 +452,7 @@ def _build_partial():
 
     return paged_partial
 
-def _build_partial_lat():
+def _build_partial_lat(*, backend_config=BACKEND):
     @txl.kernel()
     def paged_partial_lat(
         q: txl.Tensor((txl.int32(), NH, HD), "bfloat16"),
@@ -466,7 +473,7 @@ def _build_partial_lat():
         txl.device_entry(
             launch=txl.cuda.LaunchConfig(grid=nph * NKV, block=NCW * 32),
             kernel_attrs=txl.cuda.KernelAttributes(min_blocks_per_sm=1),
-            backend_config=BACKEND,
+            backend_config=backend_config,
         )
         cta = txl.cta_id()
         warp = txl.warp_id()
@@ -788,7 +795,7 @@ def _build_partial_lat():
 
     return paged_partial_lat
 
-def _build_fused(unroll, hs, dh=False):
+def _build_fused(unroll, hs, dh=False, *, backend_config=BACKEND):
     @txl.kernel()
     def paged_fused(
         q: txl.Tensor((txl.int32(), NH, HD), "bfloat16"),
@@ -814,7 +821,7 @@ def _build_fused(unroll, hs, dh=False):
         txl.device_entry(
             launch=txl.cuda.LaunchConfig(grid=nph * NKV, block=NCW * 32),
             kernel_attrs=txl.cuda.KernelAttributes(min_blocks_per_sm=1),
-            backend_config=BACKEND,
+            backend_config=backend_config,
         )
         cta = txl.cta_id()
         warp = txl.warp_id()
@@ -1464,7 +1471,7 @@ def _any_sent(vals, n):
         c = txl.Or(c, _is_sent(vals[i]))
     return c
 
-def _build_loc(unroll, hs, tpr, dh=False):
+def _build_loc(unroll, hs, tpr, dh=False, *, backend_config=BACKEND):
     @txl.kernel()
     def paged_loc(
         q: txl.Tensor((txl.int32(), NH, HD), "bfloat16"),
@@ -1490,7 +1497,7 @@ def _build_loc(unroll, hs, tpr, dh=False):
         txl.device_entry(
             launch=txl.cuda.LaunchConfig(grid=ncta, block=NCW * 32),
             kernel_attrs=txl.cuda.KernelAttributes(min_blocks_per_sm=1),
-            backend_config=BACKEND,
+            backend_config=backend_config,
         )
         cta = txl.cta_id()
         warp = txl.warp_id()
@@ -2020,7 +2027,7 @@ def _build_loc(unroll, hs, tpr, dh=False):
 
     return paged_loc
 
-def _build_locs(unroll, hs, tpr):
+def _build_locs(unroll, hs, tpr, *, backend_config=BACKEND):
     @txl.kernel()
     def paged_locs(
         q: txl.Tensor((txl.int32(), NH, HD), "bfloat16"),
@@ -2047,7 +2054,7 @@ def _build_locs(unroll, hs, tpr):
         txl.device_entry(
             launch=txl.cuda.LaunchConfig(grid=ncta, block=NCW * 32),
             kernel_attrs=txl.cuda.KernelAttributes(min_blocks_per_sm=1),
-            backend_config=BACKEND,
+            backend_config=backend_config,
         )
         cta = txl.cta_id()
         warp = txl.warp_id()
@@ -2759,7 +2766,7 @@ def _build_locs(unroll, hs, tpr):
 
     return paged_locs
 
-def _build_whole():
+def _build_whole(*, backend_config=BACKEND):
 
     @txl.kernel()
     def paged_whole(
@@ -2778,7 +2785,7 @@ def _build_whole():
         txl.device_entry(
             launch=txl.cuda.LaunchConfig(grid=num_req * NKV, block=NCW * 32),
             kernel_attrs=txl.cuda.KernelAttributes(min_blocks_per_sm=1),
-            backend_config=BACKEND,
+            backend_config=backend_config,
         )
         cta = txl.cta_id()
         w = txl.warp_id()
@@ -3033,7 +3040,7 @@ def _build_whole():
 
     return paged_whole
 
-def _build_cluster():
+def _build_cluster(*, backend_config=BACKEND):
 
     @txl.kernel()
     def paged_cluster(
@@ -3052,7 +3059,7 @@ def _build_cluster():
         txl.device_entry(
             launch=txl.cuda.LaunchConfig(grid=num_req * NKV * CL, block=NCW * 32, cluster=CL),
             kernel_attrs=txl.cuda.KernelAttributes(min_blocks_per_sm=1),
-            backend_config=BACKEND,
+            backend_config=backend_config,
         )
         cta = txl.cta_id()
         w = txl.warp_id()
@@ -3368,7 +3375,7 @@ def _build_cluster():
 
     return paged_cluster
 
-def _build_merge(mw, unroll):
+def _build_merge(mw, unroll, *, backend_config=BACKEND):
     @txl.kernel()
     def paged_merge(
         o_part: txl.Tensor((txl.int32(), 8, 32, 4), "float32"),
@@ -3381,7 +3388,7 @@ def _build_merge(mw, unroll):
             launch=txl.cuda.LaunchConfig(
                 grid=num_req * (NKV * 8), block=mw * 32, programmatic_stream_serialization=True
             ),
-            backend_config=BACKEND,
+            backend_config=backend_config,
         )
         cta = txl.cta_id()
         bg = cta >> 3
@@ -3474,42 +3481,32 @@ def _build_merge(mw, unroll):
 
     return paged_merge
 
-_CACHE = {}
 
-def _partial_kernel(latency=False):
-    key = "partial_lat" if latency else "partial"
-    if key not in _CACHE:
-        build = _build_partial_lat if latency else _build_partial
-        _CACHE[key] = compile_kernel(build().func, backend_config=BACKEND)
-    return _CACHE[key]
+@cache_backend_config
+def _partial_kernel(latency=False, *, backend_config=BACKEND):
+    build = _build_partial_lat if latency else _build_partial
+    return compile_kernel(build(backend_config=backend_config).func, backend_config=backend_config)
 
-def _merge_kernel(mw, unroll):
-    key = ("merge", mw, unroll)
-    if key not in _CACHE:
-        _CACHE[key] = compile_kernel(_build_merge(mw, unroll).func, backend_config=BACKEND)
-    return _CACHE[key]
 
-def _fused_kernel(unroll, hs, dh=False):
-    key = ("fused", unroll, hs, dh)
-    if key not in _CACHE:
-        _CACHE[key] = compile_kernel(_build_fused(unroll, hs, dh).func, backend_config=BACKEND)
-    return _CACHE[key]
+@cache_backend_config
+def _merge_kernel(mw, unroll, *, backend_config=BACKEND):
+    return compile_kernel(_build_merge(mw, unroll, backend_config=backend_config).func, backend_config=backend_config)
 
-def _whole_kernel():
-    if "whole" not in _CACHE:
-        _CACHE["whole"] = compile_kernel(_build_whole().func, backend_config=BACKEND)
-    return _CACHE["whole"]
 
-def _cluster_kernel():
-    if "cluster" not in _CACHE:
-        _CACHE["cluster"] = compile_kernel(_build_cluster().func, backend_config=BACKEND)
-    return _CACHE["cluster"]
+@cache_backend_config
+def _fused_kernel(unroll, hs, dh=False, *, backend_config=BACKEND):
+    return compile_kernel(_build_fused(unroll, hs, dh, backend_config=backend_config).func, backend_config=backend_config)
 
-def _kernels():
-    return (
-        _partial_kernel(), _partial_kernel(True), _merge_kernel(8, 7), _merge_kernel(4, 1),
-        _whole_kernel(), _cluster_kernel(), _fused_kernel(2, 4), _fused_kernel(2, 4, True),
-    )
+
+@cache_backend_config
+def _whole_kernel(*, backend_config=BACKEND):
+    return compile_kernel(_build_whole(backend_config=backend_config).func, backend_config=backend_config)
+
+
+@cache_backend_config
+def _cluster_kernel(*, backend_config=BACKEND):
+    return compile_kernel(_build_cluster(backend_config=backend_config).func, backend_config=backend_config)
+
 
 def _plan(ptr, last, nph):
 
@@ -3555,8 +3552,9 @@ def _plan(ptr, last, nph):
 
 PNJ = 672
 PROBE_LOG = []
+_FLUSH_BUFFERS = {}
 
-def _build_probe():
+def _build_probe(*, backend_config=BACKEND):
     @txl.kernel()
     def dom_probe(
         base: txl.Tensor((txl.int32(),), "int32"),
@@ -3569,7 +3567,7 @@ def _build_probe():
         txl.device_entry(
             launch=txl.cuda.LaunchConfig(grid=ncta, block=32),
             kernel_attrs=txl.cuda.KernelAttributes(min_blocks_per_sm=1),
-            backend_config=BACKEND,
+            backend_config=backend_config,
         )
         cta = txl.cta_id()
         lane = txl.lane_id()
@@ -3603,10 +3601,10 @@ def _build_probe():
 
     return dom_probe
 
-def _probe_kernel():
-    if "probe" not in _CACHE:
-        _CACHE["probe"] = compile_kernel(_build_probe().func, backend_config=BACKEND)
-    return _CACHE["probe"]
+@cache_backend_config
+def _probe_kernel(*, backend_config=BACKEND):
+    return compile_kernel(_build_probe(backend_config=backend_config).func, backend_config=backend_config)
+
 
 def _split2(vals):
 
@@ -3621,14 +3619,14 @@ def _split2(vals):
         lo, hi = a[len(a) // 2], b[len(b) // 2]
     return (lo + hi) / 2, lo, hi
 
-def _probe_domains(k, v, pages_used, nsm):
+def _probe_domains(k, v, pages_used, nsm, backend_config):
 
     dev = k.device
-    probe = _probe_kernel()
+    probe = _probe_kernel(backend_config=backend_config)
     l2 = torch.cuda.get_device_properties(dev).L2_cache_size
-    if "flush" not in _CACHE:
-        _CACHE["flush"] = torch.empty(3 * l2 // 4, dtype=torch.int32, device=dev)
-    flush = _CACHE["flush"]
+    if dev not in _FLUSH_BUFFERS:
+        _FLUSH_BUFFERS[dev] = torch.empty(3 * l2 // 4, dtype=torch.int32, device=dev)
+    flush = _FLUSH_BUFFERS[dev]
     kb, vb = k.data_ptr(), v.data_ptr()
     if kb % 256 or vb % 256:
         PROBE_LOG.append(("align", kb % 4096, vb % 4096))
@@ -3721,7 +3719,7 @@ def _probe_domains(k, v, pages_used, nsm):
     pd = {p: (subs(kb, p), subs(vb, p)) for p in pages_used}
     return smdom, pd
 
-def _plan_dh(table, rs_off, nslot, nreq, hs, nph, rot, total, nsm, dev):
+def _plan_dh(table, rs_off, nslot, nreq, hs, nph, rot, total, nsm, dev, backend_config):
 
     nroles = nreq * 32 * hs
     per = 8 * hs
@@ -3734,7 +3732,7 @@ def _plan_dh(table, rs_off, nslot, nreq, hs, nph, rot, total, nsm, dev):
     pool = torch.as_strided(raw.view(torch.bfloat16), (nch // 4, PS, NKV, HD), (PS * NKV * HD, NKV * HD, HD, 1), 2 * eo)
     res = None
     for _attempt in range(3):
-        res = _probe_domains(pool, pool, list(range(nch // 4)), nsm)
+        res = _probe_domains(pool, pool, list(range(nch // 4)), nsm, backend_config)
         if res is not None:
             break
     if res is None or len(res[0]) != nsm:
@@ -3947,13 +3945,12 @@ def _plan_loc(ptr_l, last_l, pages_l, smdom, pd, nsm):
         seg_t.append(rr)
     return ents_t, seg_t, rs_off, nslot, maxs, maxper, nrow, rem
 
-def _loc_kernel(unroll, hs, tpr, dh=False):
-    key = ("loc", unroll, hs, tpr, dh)
-    if key not in _CACHE:
-        _CACHE[key] = compile_kernel(_build_loc(unroll, hs, tpr, dh).func, backend_config=BACKEND)
-    return _CACHE[key]
+@cache_backend_config
+def _loc_kernel(unroll, hs, tpr, dh=False, *, backend_config=BACKEND):
+    return compile_kernel(_build_loc(unroll, hs, tpr, dh, backend_config=backend_config).func, backend_config=backend_config)
 
-def _plan_loc_dh(seg_l, rs_off, nslot, nreq, hs, tpr, mp, nrow, nsm, dev):
+
+def _plan_loc_dh(seg_l, rs_off, nslot, nreq, hs, tpr, mp, nrow, nsm, dev, backend_config):
 
     per = 8 * hs if tpr != 8 else 1
     npair = nreq * NKV
@@ -3966,7 +3963,7 @@ def _plan_loc_dh(seg_l, rs_off, nslot, nreq, hs, tpr, mp, nrow, nsm, dev):
     pool = torch.as_strided(raw.view(torch.bfloat16), (nch // 4, PS, NKV, HD), (PS * NKV * HD, NKV * HD, HD, 1), 2 * eo)
     res = None
     for _attempt in range(3):
-        res = _probe_domains(pool, pool, list(range(nch // 4)), nsm)
+        res = _probe_domains(pool, pool, list(range(nch // 4)), nsm, backend_config)
         if res is not None:
             break
     if res is None or len(res[0]) != nsm:
@@ -4294,13 +4291,13 @@ def _plan_locs(ptr_l, last_l, pages_l, smdom, pd, fsplit=1.0, stats=None):
         stats['dbg'] = (cons, prod, qlen, rows_s, groups)
     return ents_t, info_t, seg_t, qtab, rs_off, nslot, maxs, maxper, nrow, rem, G
 
-def _locs_kernel(unroll, hs, tpr):
-    key = ("locs", unroll, hs, tpr)
-    if key not in _CACHE:
-        _CACHE[key] = compile_kernel(_build_locs(unroll, hs, tpr).func, backend_config=BACKEND)
-    return _CACHE[key]
+@cache_backend_config
+def _locs_kernel(unroll, hs, tpr, *, backend_config=BACKEND):
+    return compile_kernel(_build_locs(unroll, hs, tpr, backend_config=backend_config).func, backend_config=backend_config)
 
-def setup(data):
+
+def setup(data, *, backend_config=None):
+    backend_config = resolve_backend_config(backend_config, defaults=BACKEND)
     q, k, v = data["q"], data["k"], data["v"]
     ptr, pages, last, out = data["ptr"], data["pages"], data["last"], data["output"]
     dev = q.device
@@ -4318,7 +4315,7 @@ def setup(data):
         used = sorted(set(pl_all))
         res = None
         for _attempt in range(3):
-            res = _probe_domains(k, v, used, nsm)
+            res = _probe_domains(k, v, used, nsm, backend_config)
             if res is not None:
                 break
         if res is not None:
@@ -4344,7 +4341,7 @@ def setup(data):
                     else:
                         hs2, tpr2, unroll2 = 1, 8, maxper2
                     if unroll2 <= 12 and rem2 <= RLOC:
-                        locs = _locs_kernel(unroll2, hs2, tpr2)
+                        locs = _locs_kernel(unroll2, hs2, tpr2, backend_config=backend_config)
                         ents_t = torch.tensor(ents2, dtype=torch.int32, device=dev)
                         info_t = torch.tensor(info2, dtype=torch.int32, device=dev)
                         qtab_t = torch.tensor(qtab2, dtype=torch.int32, device=dev)
@@ -4368,8 +4365,8 @@ def setup(data):
                 dl = None
                 if DHL:
                     mp = unroll if tpr == 8 else unroll * 8 * hs
-                    dl = _plan_loc_dh(seg_l, rs_off, nslot, nreq, hs, tpr, mp, nrow, nsm, dev)
-                loc = _loc_kernel(unroll, hs, tpr, dl is not None)
+                    dl = _plan_loc_dh(seg_l, rs_off, nslot, nreq, hs, tpr, mp, nrow, nsm, dev, backend_config)
+                loc = _loc_kernel(unroll, hs, tpr, dl is not None, backend_config=backend_config)
                 if dl is not None:
                     o_pl, ml_pl, rinfo_l, rslot_l = dl
                 else:
@@ -4398,7 +4395,7 @@ def setup(data):
         and kv_bytes > 0.75 * l2
         and max(counts) * nreq <= 1.1 * sum(counts)
     ):
-        whole = _whole_kernel()
+        whole = _whole_kernel(backend_config=backend_config)
         stride = max(max(counts), NCW * 32 * WPID)
 
         pt_l = [[0] * stride for _ in range(nreq * NKV)]
@@ -4423,7 +4420,7 @@ def setup(data):
         and kv_bytes > 0.75 * l2
         and max(counts) * nreq <= 1.1 * sum(counts)
     ):
-        clus = _cluster_kernel()
+        clus = _cluster_kernel(backend_config=backend_config)
         rows, metas = [], []
         for i in range(nreq):
             req = pages[ptr_l[i] : ptr_l[i + 1]].cpu().tolist()
@@ -4460,7 +4457,7 @@ def setup(data):
                     rot[gg][s0:s1] = chunk[sh:nf] + chunk[:sh] + chunk[nf:]
         dh = None
         if DH and nph * NKV == nsm:
-            dh = _plan_dh(table, rs_off, nslot, nreq, hs, nph, rot, total, nsm, dev)
+            dh = _plan_dh(table, rs_off, nslot, nreq, hs, nph, rot, total, nsm, dev, backend_config)
         if dh is not None:
             o_part, ml_part, rinfo_l, phys_l, seg_l, pages_l = dh
         else:
@@ -4468,7 +4465,7 @@ def setup(data):
             ml_part = torch.empty((nslot, 8, HPG, 2), dtype=torch.float32, device=dev)
             rinfo_l, phys_l = [[-1, 0, 0, 0]], [[0, 0]]
             seg_l, pages_l = table, rot
-        fused = _fused_kernel((maxper + 8 * hs - 1) // (8 * hs), hs, dh is not None)
+        fused = _fused_kernel((maxper + 8 * hs - 1) // (8 * hs), hs, dh is not None, backend_config=backend_config)
         rinfo_t = torch.tensor(rinfo_l, dtype=torch.int32, device=dev)
         phys_t = torch.tensor(phys_l, dtype=torch.int32, device=dev)
         seg_t = torch.tensor(seg_l, dtype=torch.int32, device=dev)
@@ -4489,8 +4486,8 @@ def setup(data):
         mw = 4
     unroll = (maxper + mw - 1) // mw
 
-    partial = _partial_kernel(latency=kv_bytes <= 0.75 * l2)
-    merge = _merge_kernel(mw, unroll)
+    partial = _partial_kernel(latency=kv_bytes <= 0.75 * l2, backend_config=backend_config)
+    merge = _merge_kernel(mw, unroll, backend_config=backend_config)
     seg_t = torch.tensor(table, dtype=torch.int32, device=dev)
     rs_t = torch.tensor(rs_off, dtype=torch.int32, device=dev)
     o_part = torch.empty((nslot, 8, 32, 4), dtype=torch.float32, device=dev)
@@ -4511,19 +4508,69 @@ def setup(data):
     return run
 
 
+def precompile(axes, backend_config):
+    # Locality is probed on the GPU. Compile the bounded alternatives before
+    # assignment so the probe can select its launch without compiling on GPU.
+    config = resolve_backend_config(backend_config, defaults=BACKEND)
+    batch = axes["batch"]
+    lengths = benchmark.sequence_lengths(batch, axes["length"])
+    last = [(n - 1) % PS + 1 for n in lengths]
+    ptr = [0]
+    for n in lengths:
+        ptr.append(ptr[-1] + (n + PS - 1) // PS)
+    nsm = hardware_num_sms()
+    nph = nsm // NKV
+    _, _, _, _, maxper, _ = _plan(ptr, last, nph)
+    # A local CLI may already own its GPU. A cold worker has only its compile
+    # profile and must prepare both sides of the cache-capacity decision.
+    l2 = torch.cuda.get_device_properties(torch.cuda.current_device()).L2_cache_size if torch.cuda.is_initialized() else None
+    kv_bytes = ptr[-1] * PS * NKV * HD * 2 * 2
+    fits = l2 is None or kv_bytes <= 0.75 * l2
+    spills = l2 is None or kv_bytes > 0.75 * l2
+    hs = max((h for h in (1, 2, 4) if batch * 32 * h <= nsm), default=1)
+    fused = batch * 32 <= nph * NKV
+    if fits and fused:
+        unroll = (maxper + 8 * hs - 1) // (8 * hs)
+        _fused_kernel(unroll, hs, False, backend_config=config)
+        if DH and nph * NKV == nsm:
+            _probe_kernel(backend_config=config)
+            _fused_kernel(unroll, hs, True, backend_config=config)
+    if (fits and not fused) or spills:
+        mw = 8 if maxper > 4 else 4
+        _merge_kernel(mw, (maxper + mw - 1) // mw, backend_config=config)
+        if fits and not fused:
+            _partial_kernel(True, backend_config=config)
+        if spills:
+            _partial_kernel(False, backend_config=config)
+    if spills:
+        if batch * NKV <= nsm <= batch * NKV * 5 // 3:
+            _whole_kernel(backend_config=config)
+        if batch * NKV * CL <= nsm <= batch * NKV * CL * 5 // 3:
+            _cluster_kernel(backend_config=config)
+    if spills and LOC and batch * NKV <= nsm:
+        _probe_kernel(backend_config=config)
+        tpr = 1 if batch * 32 <= nsm else 8
+        # Each SM contributes at most one partial per (request, KV head).
+        limit = min(12, (nsm + 8 * hs - 1) // (8 * hs)) if tpr == 1 else min(12, nsm)
+        for unroll in range(1, limit + 1):
+            _locs_kernel(unroll, hs, tpr, backend_config=config)
+            _loc_kernel(unroll, hs, tpr, False, backend_config=config)
+            if DHL:
+                _loc_kernel(unroll, hs, tpr, True, backend_config=config)
+
+
+
 CONFIGS = [{"label": "full_suite"}]
+BENCH_CONFIGS = [{"label": e["id"], "case": e["id"]} for e in benchmark.make_workloads() if e["timed"]]
 
 
-def run_test(*, compare_baseline=False, **kwargs):
-    """Run all correctness gates. Set compare_baseline=True to also time the baseline."""
-    from tirx_kernels.dense_attention._paged_decode import benchmark
-    from tirx_kernels.dense_attention import rubin_paged_decode as candidate
+def run_test(*, backend_config=None, compare_baseline=False):
+    from tirx_kernels.bench._workload_checks import check_suite
 
-    rows = benchmark.run_suite(
-        compare_baseline=compare_baseline,
-        candidate_fn=benchmark.tirx_run,
-        candidate_prepare_fn=lambda *args: benchmark.tirx_prepare(candidate, *args),
-    )
-    if not rows or not all(row["passed"] for row in rows):
-        raise AssertionError("Workload correctness check failed")
-    return rows
+    return check_suite(benchmark, sys.modules[__name__], backend_config, compare_baseline)
+
+
+def prepare_bench(*, case, backend_config=None):
+    from tirx_kernels.bench._workload_checks import prepare_case
+
+    return prepare_case(benchmark, sys.modules[__name__], case, backend_config)

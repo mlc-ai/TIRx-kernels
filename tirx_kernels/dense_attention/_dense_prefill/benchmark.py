@@ -11,16 +11,11 @@ import torch.nn.functional as F
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
 from tirx_kernels.bench._checks import compare_attention_rows, normalize_outputs
-from tirx_kernels.bench._runner import choose_device, config_from_env, run_benchmark
 
 TASK_NAME = "rubin_dense_prefill"
 
 
-def default_config():
-    return config_from_env(warmup=3, iters=30, trials=3)
-
-
-def make_workloads(config=None):
+def make_workloads():
     cases = []
     for d in (64, 128):
         for causal in (True, False):
@@ -43,6 +38,12 @@ def make_workloads(config=None):
                             axes=dict(seq_len=n, dim=d, causal=causal, mode=mode),
                         )
                     )
+    for entry in cases:
+        mode = entry["axes"]["mode"]
+        if mode in ("softmax_tail", "denominator"):
+            entry["reference_fn"] = tail_reference
+        if mode == "denominator":
+            entry["compare_fn"] = compare_denominator
     return cases
 
 
@@ -106,7 +107,7 @@ def set_precision_probe(q, k, v, mode):
             v[:, head, ::2] = secrets.choice((-2.0, -1.0, 1.0, 2.0))
 
 
-def mutate_timed_inputs(args):
+def mutate_replay_inputs(args):
     q, k, v, _ = args
     for mode, comparator in (("softmax_tail", compare_attention_rows), ("denominator", compare_denominator)):
         set_precision_probe(q, k, v, mode)
@@ -161,9 +162,9 @@ def reference(q, k, v, causal):
     return (logits.softmax(-1) @ v.double()).bfloat16()
 
 
-def tirx_prepare(solution, q, k, v, causal):
+def tirx_prepare(solution, q, k, v, causal, *, backend_config=None):
     data = dict(q=q, k=k, v=v, output=torch.empty_like(q))
-    return solution.setup(data, causal), data
+    return solution.setup(data, causal, backend_config=backend_config), data
 
 
 def tirx_run(call, data):
@@ -171,37 +172,4 @@ def tirx_run(call, data):
     return data["output"]
 
 
-def run_suite(*, candidate_fn, candidate_prepare_fn, compare_baseline=False, config=None, workloads=None):
-    cfg = config or default_config()
-    entries = make_workloads(cfg) if workloads is None else workloads
-    checked = []
-    for entry in entries:
-        mode = entry["axes"]["mode"]
-        if mode in ("softmax_tail", "denominator"):
-            entry = dict(entry, reference_fn=tail_reference)
-            if mode == "denominator":
-                entry["compare_fn"] = compare_denominator
-        checked.append(entry)
-    return run_benchmark(
-        name=TASK_NAME,
-        workloads=checked,
-        make_inputs=make_inputs,
-        baseline_fn=baseline if compare_baseline else None,
-        reference_fn=reference,
-        compare_fn=compare_attention_rows,
-        candidate_fn=candidate_fn,
-        candidate_prepare_fn=candidate_prepare_fn,
-        device=choose_device(cfg.device),
-        warmup=cfg.warmup,
-        iters=cfg.iters,
-        trials=cfg.trials,
-        atol=0.0,
-        rtol=0.0,
-        required_matched_ratio=1.0,
-        group_axis="seq_len",
-        graph_replay=True,
-        require_all_cases=True,
-        replay_mutator=mutate_timed_inputs,
-        check_input_dependence=True,
-        check_after_timing=True,
-    )
+compare = compare_attention_rows

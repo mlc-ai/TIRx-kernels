@@ -9,16 +9,11 @@ import secrets
 import torch
 
 from tirx_kernels.bench._checks import compare_attention_rows
-from tirx_kernels.bench._runner import choose_device, config_from_env, run_benchmark
 
 TASK_NAME = "rubin_paged_decode"
 
 
-def default_config():
-    return config_from_env(warmup=3, iters=30, trials=3)
-
-
-def make_workloads(config=None):
+def make_workloads():
     return [
         dict(
             suite="official" if mode == "regular" else "stress",
@@ -32,10 +27,14 @@ def make_workloads(config=None):
     ]
 
 
+def sequence_lengths(batch, longest):
+    return [longest - (i * 31) % 89 for i in range(batch)]
+
+
 def make_inputs(entry, device):
     a = entry["axes"]
     batch, longest = a["batch"], a["length"]
-    lengths = [longest - (i * 31) % 89 for i in range(batch)]
+    lengths = sequence_lengths(batch, longest)
     counts = [(n + 15) // 16 for n in lengths]
     ptr = torch.tensor([0, *counts], dtype=torch.int32, device=device).cumsum(0, dtype=torch.int32)
     gen = torch.Generator(device=device).manual_seed(secrets.randbits(63))
@@ -85,7 +84,7 @@ def set_negative_logits(q, k, v):
     v.copy_(v[:1, :1].clone().expand_as(v))
 
 
-def mutate_timed_inputs(args):
+def mutate_replay_inputs(args):
     q, k, v, ptr, pages, last = args
     set_negative_logits(q, k, v)
     for i in range(len(q)):
@@ -126,9 +125,9 @@ def baseline(wrapper, q, k, v):
     return wrapper.run(q, (k, v))
 
 
-def tirx_prepare(solution, q, k, v, ptr, pages, last):
+def tirx_prepare(solution, q, k, v, ptr, pages, last, *, backend_config=None):
     data = dict(q=q, k=k, v=v, ptr=ptr, pages=pages, last=last, output=torch.empty_like(q))
-    return solution.setup(data), data
+    return solution.setup(data, backend_config=backend_config), data
 
 
 def tirx_run(call, data):
@@ -136,29 +135,4 @@ def tirx_run(call, data):
     return data["output"]
 
 
-def run_suite(*, candidate_fn, candidate_prepare_fn, compare_baseline=False, config=None, workloads=None):
-    cfg = config or default_config()
-    return run_benchmark(
-        name=TASK_NAME,
-        workloads=make_workloads(cfg) if workloads is None else workloads,
-        make_inputs=make_inputs,
-        baseline_fn=baseline if compare_baseline else None,
-        baseline_prepare_fn=prepare_baseline if compare_baseline else None,
-        reference_fn=reference,
-        compare_fn=compare_attention_rows,
-        candidate_fn=candidate_fn,
-        candidate_prepare_fn=candidate_prepare_fn,
-        device=choose_device(cfg.device),
-        warmup=cfg.warmup,
-        iters=cfg.iters,
-        trials=cfg.trials,
-        atol=0.0,
-        rtol=0.0,
-        required_matched_ratio=1.0,
-        group_axis="batch",
-        graph_replay=True,
-        require_all_cases=True,
-        replay_mutator=mutate_timed_inputs,
-        check_input_dependence=True,
-        check_after_timing=True,
-    )
+compare = compare_attention_rows

@@ -201,3 +201,56 @@ def test_manual_cache_key_tracks_explicit_option_presence():
     # An explicit list must still override factory-local math defaults.
     assert first != runner.backend_config_key(config)
     assert first != runner.backend_config_key({"cuda": {"arch": "sm_100a", "ptxas": []}})
+
+
+@pytest.mark.parametrize(
+    "name,case",
+    [
+        ("rubin_qsa_prefill", "61-8-regular"),
+        ("rubin_dsa_indexer", "65-1-signed"),
+        ("rubin_paged_decode", "1-32769-regular"),
+        ("rubin_dense_prefill", "8192-64-True-regular"),
+    ],
+)
+def test_attention_entry_and_compile_cache_honor_backend_config(monkeypatch, name, case):
+    from tirx_kernels.registry import load_kernel
+
+    module = load_kernel(name, strict=True)
+    axes = next(e["axes"] for e in module.benchmark.make_workloads() if e["id"] == case)
+    monkeypatch.setenv("TIRX_PREPARE_NUM_SMS", "128")
+    compiled = []
+
+    def fake_factory(*args, backend_config):
+        return SimpleNamespace(func=copy_backend_config(backend_config))
+
+    def fake_compile(func, *, backend_config):
+        assert func == backend_config
+        compiled.append(copy_backend_config(backend_config))
+        return object()
+
+    factories = {
+        "rubin_qsa_prefill": ("_make_gemm_t", "_make_fsmall"),
+        "rubin_dsa_indexer": ("_make_local_tma",),
+        "rubin_dense_prefill": ("make_kernel",),
+        "rubin_paged_decode": tuple(n for n in vars(module) if n.startswith("_build_")),
+    }
+    # Keep fake executables local to this test, including the paged LRU caches.
+    for cache in ("_CACHE", "_COMPILED", "_EXEC"):
+        if hasattr(module, cache):
+            monkeypatch.setattr(module, cache, {})
+    if name == "rubin_paged_decode":
+        for key, fn in list(vars(module).items()):
+            if key.endswith("_kernel") and hasattr(fn, "cache_clear"):
+                monkeypatch.setattr(module, key, runner.cache_backend_config(fn.__wrapped__))
+    for factory in factories[name]:
+        monkeypatch.setattr(module, factory, fake_factory)
+    monkeypatch.setattr(module, "compile_kernel", fake_compile)
+    for option in ("-DTEST_COMPILE_POLICY=1", "-DTEST_COMPILE_POLICY=2"):
+        config = {"cuda": {"arch": "sm_107a", "nvcc": [option]}}
+        start = len(compiled)
+        module.precompile(axes, config)
+        end = len(compiled)
+        assert end > start
+        assert all(c["cuda"]["nvcc"] == [option] for c in compiled[start:])
+        module.precompile(axes, config)
+        assert len(compiled) == end

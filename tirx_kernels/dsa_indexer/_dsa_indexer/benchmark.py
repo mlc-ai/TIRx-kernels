@@ -8,16 +8,11 @@ import secrets
 
 import torch
 
-from tirx_kernels.bench._runner import choose_device, config_from_env, run_benchmark
 
 TASK_NAME = "rubin_dsa_indexer"
 
 
-def default_config():
-    return config_from_env(warmup=3, iters=30, trials=3)
-
-
-def make_workloads(config=None):
+def make_workloads():
     cases = []
     for length, budget, offset in (
         (65, 1, -1),
@@ -151,7 +146,7 @@ def compare(got, ref, *args):
     return True, 0.0, 0.0, 0.0, 1.0, "ok"
 
 
-def tirx_prepare(solution, q, k, w, qp, kp, offsets, budget):
+def tirx_prepare(solution, q, k, w, qp, kp, offsets, budget, *, backend_config=None):
     shape = (len(q), budget)
     data = dict(
         q=q,
@@ -163,36 +158,9 @@ def tirx_prepare(solution, q, k, w, qp, kp, offsets, budget):
         ids=torch.empty(shape, dtype=torch.int32, device=q.device),
         scores=torch.empty(shape, dtype=torch.float32, device=q.device),
     )
-    return solution.setup(data, budget), data
+    return solution.setup(data, budget, backend_config=backend_config), data
 
 
 def tirx_run(call, data):
     call()
     return data["ids"], data["scores"]
-
-
-def run_suite(*, candidate_fn, candidate_prepare_fn, compare_baseline=False, config=None, workloads=None):
-    cfg = config or default_config()
-    return run_benchmark(
-        name=TASK_NAME,
-        workloads=make_workloads(cfg) if workloads is None else workloads,
-        make_inputs=make_inputs,
-        baseline_fn=baseline if compare_baseline else None,
-        reference_fn=reference,
-        compare_fn=compare,
-        candidate_fn=candidate_fn,
-        candidate_prepare_fn=candidate_prepare_fn,
-        device=choose_device(cfg.device),
-        warmup=cfg.warmup,
-        iters=cfg.iters,
-        trials=cfg.trials,
-        atol=0.0,
-        rtol=0.0,
-        required_matched_ratio=1.0,
-        group_axis="length",
-        replay_mutator=mutate_replay_inputs,
-        graph_replay=True,
-        require_all_cases=True,
-        check_input_dependence=True,
-        check_after_timing=True,
-    )

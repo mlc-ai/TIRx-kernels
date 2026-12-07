@@ -5,12 +5,15 @@
 
 import ctypes
 import math
+import sys
 
 import torch
 import tvm_ffi
-import tvm_tirx
 
 import tirx_kernels.tirx_lite as txl
+import tvm_tirx
+from tirx_kernels.dense_attention._dense_prefill import benchmark
+from tirx_kernels.runner import backend_config_key, compile_kernel, resolve_backend_config
 
 KERNEL_META = {
     "name": "rubin_dense_prefill",
@@ -190,7 +193,7 @@ def _sep_p(head_dim, is_causal, seq_len):
 
 _check_precision_knobs()
 
-def make_kernel(HEAD_DIM, is_causal, cfg):
+def make_kernel(HEAD_DIM, is_causal, cfg, *, backend_config=None):
     _check_precision_knobs()
     sep_p, EPI_MODE, KV_DEPTH, CL, MMA2 = cfg
     assert HEAD_DIM in (64, 128)
@@ -289,7 +292,7 @@ def make_kernel(HEAD_DIM, is_causal, cfg):
                 preferred_cluster=[CL] if CL > 1 else None,
             ),
             kernel_attrs=txl.cuda.KernelAttributes(min_blocks_per_sm=1),
-            backend_config={"cuda": {"arch": ARCH}},
+            backend_config=backend_config,
         )
         warp_cta = txl.warp_id()
         wg_id = warp_cta >> 2
@@ -1908,18 +1911,15 @@ def _backend_config(head_dim, is_causal):
         }
     }
 
-def get_executable(head_dim, is_causal, cfg):
-    key = (head_dim, is_causal, cfg, STATS_MODE, EMU_PAIRS_D64, EMU_PAIRS_D128,
+def get_executable(head_dim, is_causal, cfg, backend_config=None):
+    backend_config = resolve_backend_config(backend_config, defaults=_backend_config(head_dim, is_causal))
+    key = (backend_config_key(backend_config), head_dim, is_causal, cfg, STATS_MODE, EMU_PAIRS_D64, EMU_PAIRS_D128,
            EXP_TOKEN_D64, EXP_TOKEN_D128, F16_PAIRS_D64, F16_PAIRS_D128, MMA_SUM_D64,
            LDRED_ROWMAX, SEP_P_ORDER_C, SEP_P_ORDER_NC, SUM_EARLY_D64, SUM_EARLY_D128, COMB_PF_D64, COMB_PF_D128, CORR_STANDIN, CPF, CPF_D64,
            _split_cfg(head_dim, is_causal))
     if key not in _COMPILED:
-        func = make_kernel(head_dim, is_causal, cfg).func
-        cfg = _backend_config(head_dim, is_causal)
-        target = tvm_tirx.target.Target({"kind": "cuda", "arch": ARCH, "backend_config": cfg})
-        _COMPILED[key] = tvm_tirx.tirx.compile(
-            tvm_tirx.IRModule({"main": func}), target=target, pipeline="tirx"
-        )
+        func = make_kernel(head_dim, is_causal, cfg, backend_config=backend_config).func
+        _COMPILED[key] = compile_kernel(func, backend_config=backend_config)
     return _COMPILED[key]
 
 class _AlignedTensorMap:
@@ -2232,7 +2232,7 @@ def _pack_plan(entries, device):
     offs = torch.tensor(offs, dtype=torch.int32).to(device)
     return sched, offs
 
-def setup(data, causal):
+def setup(data, causal, *, backend_config=None):
     q, k, v, out = data["q"], data["k"], data["v"], data["output"]
     b, h, s, d = q.shape
     assert b == 1 and h == NUM_HEADS and d in (64, 128)
@@ -2240,7 +2240,7 @@ def setup(data, causal):
         assert t.is_contiguous() and t.dtype == torch.bfloat16 and t.shape == q.shape
     causal = bool(causal)
     cfg = _kernel_cfg(d, causal, s)
-    ex = get_executable(d, causal, cfg)
+    ex = get_executable(d, causal, cfg, backend_config)
     cl = cfg[3]
     if cfg[4]:
 
@@ -2277,19 +2277,22 @@ def setup(data, causal):
     return run
 
 
+def precompile(axes, backend_config):
+    dim, causal = axes["dim"], axes["causal"]
+    get_executable(dim, causal, _kernel_cfg(dim, causal, axes["seq_len"]), backend_config)
+
+
 CONFIGS = [{"label": "full_suite"}]
+BENCH_CONFIGS = [{"label": e["id"], "case": e["id"]} for e in benchmark.make_workloads() if e["timed"]]
 
 
-def run_test(*, compare_baseline=False, **kwargs):
-    """Run all correctness gates. Set compare_baseline=True to also time the baseline."""
-    from tirx_kernels.dense_attention._dense_prefill import benchmark
-    from tirx_kernels.dense_attention import rubin_dense_prefill as candidate
+def run_test(*, backend_config=None, compare_baseline=False):
+    from tirx_kernels.bench._workload_checks import check_suite
 
-    rows = benchmark.run_suite(
-        compare_baseline=compare_baseline,
-        candidate_fn=benchmark.tirx_run,
-        candidate_prepare_fn=lambda *args: benchmark.tirx_prepare(candidate, *args),
-    )
-    if not rows or not all(row["passed"] for row in rows):
-        raise AssertionError("Workload correctness check failed")
-    return rows
+    return check_suite(benchmark, sys.modules[__name__], backend_config, compare_baseline)
+
+
+def prepare_bench(*, case, backend_config=None):
+    from tirx_kernels.bench._workload_checks import prepare_case
+
+    return prepare_case(benchmark, sys.modules[__name__], case, backend_config)

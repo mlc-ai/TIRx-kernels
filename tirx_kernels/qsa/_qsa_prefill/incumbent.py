@@ -1,10 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
+import sys
+
 import torch
 
 import tirx_kernels.tirx_lite as txl
-from tirx_kernels.runner import compile_kernel
+from tirx_kernels.runner import (
+    backend_config_key,
+    compile_kernel,
+    hardware_num_sms,
+    resolve_backend_config,
+)
 
 CFG = {"cuda": {"arch": "sm_107a", "compiler": "nvcc", "target_format": "cubin"}}
 FULL = 0xFFFFFFFF
@@ -140,7 +147,7 @@ TMA_3D = (
     ".cta_group::1.L2::cache_hint"
 )
 
-def _make_gemm(BN, ABOX, KC, MM, pdl):
+def _make_gemm(BN, ABOX, KC, MM, pdl, *, backend_config=CFG):
 
     NC = G_K // 64
     NKS = NC // KC
@@ -187,7 +194,7 @@ def _make_gemm(BN, ABOX, KC, MM, pdl):
         txl.device_entry(
             launch=_launch(n_kc + n_qc, 192, pdl),
             kernel_attrs=txl.cuda.KernelAttributes(min_blocks_per_sm=1),
-            backend_config=CFG,
+            backend_config=backend_config,
         )
         cta = txl.cta_id()
         warp = txl.warp_id()
@@ -591,7 +598,7 @@ def _gemm_t_body(BN, ABOX, KC, a_map, b_map, dq, dk, M, q_row0, n_kc, n_qc, cta,
         txl.ptx["tcgen05.relinquish_alloc_permit.cta_group::1.sync.aligned"]()
         txl.ptx["tcgen05.dealloc.cta_group::1.sync.aligned.b32"](tmem, txl.uint32(512))
 
-def _make_gemm_t(BN, ABOX, KC, pdl):
+def _make_gemm_t(BN, ABOX, KC, pdl, *, backend_config=CFG):
 
     _gemm_t_cfg(BN, ABOX, KC)
     M = txl.Var("M", txl.int32)
@@ -613,7 +620,7 @@ def _make_gemm_t(BN, ABOX, KC, pdl):
         txl.device_entry(
             launch=_launch(n_kc + n_qc, 320, pdl),
             kernel_attrs=txl.cuda.KernelAttributes(min_blocks_per_sm=1),
-            backend_config=CFG,
+            backend_config=backend_config,
         )
         _trigger()
         _gemm_t_body(BN, ABOX, KC, a_map, b_map, dq, dk, M, q_row0, n_kc, n_qc, txl.cta_id(), txl.smem_pool())
@@ -623,7 +630,7 @@ def _make_gemm_t(BN, ABOX, KC, pdl):
 
     return qsa_gemm_t
 
-def _make_prep(norms=True, early=False):
+def _make_prep(norms=True, early=False, *, backend_config=CFG):
 
     R = txl.Var("R", txl.int32)
     P = txl.Var("P", txl.int32)
@@ -658,7 +665,7 @@ def _make_prep(norms=True, early=False):
     ):
         txl.device_entry(
             launch=_launch(n_ind + (n_iq_rows * 4 + n_groups - n_pg + 7) // 8, 256, True),
-            backend_config=CFG,
+            backend_config=backend_config,
         )
         warp = txl.warp_id()
         lane = txl.lane_id()
@@ -824,7 +831,7 @@ def _make_prep(norms=True, early=False):
 SCORE_C = 2.0**-13
 ABS_SLACK = 2.0**-100
 
-def _make_scores_tc(NB):
+def _make_scores_tc(NB, *, backend_config=CFG):
 
     G = txl.Var("G", txl.int32)
     NQ = txl.Var("NQ", txl.int32)
@@ -863,7 +870,7 @@ def _make_scores_tc(NB):
         )
         txl.device_entry(
             launch=_launch(n_mt * n_nt, 128, True),
-            backend_config=CFG,
+            backend_config=backend_config,
         )
         cta = txl.cta_id()
         warp = txl.warp_id()
@@ -983,7 +990,7 @@ BAND_BINS = 5
 NCB = 32
 CBW = NBIN // NCB
 
-def _make_select_band(GPT):
+def _make_select_band(GPT, *, backend_config=CFG):
 
     NS = txl.Var("NS", txl.int32)
     GP = txl.Var("GP", txl.int32)
@@ -1012,7 +1019,7 @@ def _make_select_band(GPT):
     ):
         txl.device_entry(
             launch=_launch(NS, 512, True),
-            backend_config=CFG,
+            backend_config=backend_config,
         )
         srow = txl.cta_id()
         tid = txl.thread_id()
@@ -1372,7 +1379,7 @@ def _make_select_band(GPT):
 CSEL_CR = 8
 CSEL_EARLY_MAX_CL = 4
 
-def _make_csel(GPT, CR, dbg):
+def _make_csel(GPT, CR, dbg, *, backend_config=CFG):
 
     NS = txl.Var("NS", txl.int32)
     GP = txl.Var("GP", txl.int32)
@@ -1408,7 +1415,7 @@ def _make_csel(GPT, CR, dbg):
                 cluster=(CR, 1),
                 programmatic_stream_serialization=True,
             ),
-            backend_config=CFG,
+            backend_config=backend_config,
         )
 
         crank = txl.local_scalar("int32", init=txl.cast(txl.cuda.block_idx("x"), "int32"))
@@ -1904,7 +1911,7 @@ def _make_csel(GPT, CR, dbg):
 Q_ROWS = 120
 Q_TILE_ROWS = 488
 
-def _make_attn(pdl):
+def _make_attn(pdl, *, backend_config=CFG):
     R = txl.Var("R", txl.int32)
     L = txl.Var("L", txl.int32)
     NS = txl.Var("NS", txl.int32)
@@ -1970,7 +1977,7 @@ def _make_attn(pdl):
         txl.device_entry(
             launch=_launch(NW, 192, pdl),
             kernel_attrs=txl.cuda.KernelAttributes(min_blocks_per_sm=1),
-            backend_config=CFG,
+            backend_config=backend_config,
         )
         cta = txl.cta_id()
         warp = txl.warp_id()
@@ -2431,7 +2438,7 @@ def _make_attn(pdl):
 PATTN_RESERVE = 44
 PATTN_SMEM_FULL = True
 
-def _make_pattn():
+def _make_pattn(*, backend_config=CFG):
     R = txl.Var("R", txl.int32)
     L = txl.Var("L", txl.int32)
     NI = txl.Var("NI", txl.int32)
@@ -2485,7 +2492,7 @@ def _make_pattn():
         txl.device_entry(
             launch=_launch(NC, 192, False),
             kernel_attrs=txl.cuda.KernelAttributes(min_blocks_per_sm=1),
-            backend_config=CFG,
+            backend_config=backend_config,
         )
         warp = txl.warp_id()
         lane = txl.lane_id()
@@ -2923,7 +2930,7 @@ def _pattn_items(mts, R, P):
 
 MAX_SPLITS = 256
 
-def _make_combine():
+def _make_combine(*, backend_config=CFG):
     R = txl.Var("R", txl.int32)
     NC = txl.Var("NC", txl.int32)
     NP = txl.Var("NP", txl.int32)
@@ -2940,7 +2947,7 @@ def _make_combine():
     ):
         txl.device_entry(
             launch=_launch(NC * Q_ROWS, 256, True),
-            backend_config=CFG,
+            backend_config=backend_config,
         )
         cta = txl.cta_id()
         tid = txl.thread_id()
@@ -3057,7 +3064,7 @@ def _make_combine():
 
 COMB_X_MAX_NS = 64
 
-def _make_combine_x(WPR, BPW):
+def _make_combine_x(WPR, BPW, *, backend_config=CFG):
 
     R = txl.Var("R", txl.int32)
     NC = txl.Var("NC", txl.int32)
@@ -3076,7 +3083,7 @@ def _make_combine_x(WPR, BPW):
     ):
         txl.device_entry(
             launch=_launch(NC * Q_ROWS, 32 * WPR, True),
-            backend_config=CFG,
+            backend_config=backend_config,
         )
         cta = txl.cta_id()
         warp = txl.warp_id()
@@ -4041,7 +4048,7 @@ def _small_body(r, smem, wait_dep, idxq, newk, pref, qw, kw, cos, sin, q, k, v, 
             out.ptr_to([r, jv * 12 + orow, w4 * 64 + oc]), ov[0], ov[1], ov[2], ov[3]
         )
 
-def _make_small(dbg, nks=3):
+def _make_small(dbg, nks=3, *, backend_config=CFG):
 
     R = txl.Var("R", txl.int32)
     P = txl.Var("P", txl.int32)
@@ -4083,7 +4090,7 @@ def _make_small(dbg, nks=3):
         txl.device_entry(
             launch=_launch(R, 256, True),
             kernel_attrs=txl.cuda.KernelAttributes(min_blocks_per_sm=1),
-            backend_config=CFG,
+            backend_config=backend_config,
         )
         _small_body(
             txl.cta_id(), txl.smem_pool(), txl.ptx.griddepcontrol.wait,
@@ -4093,7 +4100,7 @@ def _make_small(dbg, nks=3):
 
     return qsa_small
 
-def _make_fsmall(dbg, nks, BN, ABOX, KC):
+def _make_fsmall(dbg, nks, BN, ABOX, KC, *, backend_config=CFG):
 
     c = _gemm_t_cfg(BN, ABOX, KC)
     assert c["WPG"] == 1
@@ -4142,7 +4149,7 @@ def _make_fsmall(dbg, nks, BN, ABOX, KC):
         txl.device_entry(
             launch=txl.cuda.LaunchConfig(grid=n_kc + n_qc + R, block=256),
             kernel_attrs=txl.cuda.KernelAttributes(min_blocks_per_sm=1),
-            backend_config=CFG,
+            backend_config=backend_config,
         )
         cta = txl.cta_id()
         n_g = n_kc + n_qc
@@ -4185,11 +4192,11 @@ _EXEC = {}
 _STREAMS = {}
 DEBUG = None
 
-def _get(name, factory, *args):
-    key = (name,) + args
+def _get(name, factory, *args, backend_config=CFG):
+    key = (backend_config_key(backend_config), name, *args)
     ex = _EXEC.get(key)
     if ex is None:
-        ex = compile_kernel(factory(*args).func, backend_config=CFG)
+        ex = compile_kernel(factory(*args, backend_config=backend_config).func, backend_config=backend_config)
         _EXEC[key] = ex
     return ex
 
@@ -4248,7 +4255,19 @@ class _AttnPart:
             else torch.zeros(1, 4, dtype=torch.int32, device=dev)
         )
 
-def setup(data, budget):
+def _stages(rows, prefix, budget, num_sms, backend_config):
+    from tirx_kernels.qsa._qsa_prefill.plan import compile_stages
+
+    config = resolve_backend_config(backend_config, defaults=CFG)
+    return compile_stages(sys.modules[__name__], rows, prefix, budget, num_sms, config,
+                          late_gemm=False)
+
+
+def precompile(axes, backend_config):
+    _stages(axes["rows"], axes["prefix"], axes["budget"], hardware_num_sms(), backend_config)
+
+
+def setup(data, budget, *, backend_config=None):
     hidden = data["hidden"]
     proj = data["projection"]
     pref = data["prefix_keys"]
@@ -4269,15 +4288,12 @@ def setup(data, budget):
     n_mt = (R + 9) // 10
     mt_split = r_sel0 // 10 if nsel > 0 else n_mt
 
+    stages = _stages(R, P, budget, nsm, backend_config)
     BN = 16 if R <= 128 else 64
     MM = 64 if R <= 128 else 128
     ABOX = MM if R > 64 else max(8, -(-R // 8) * 8)
-    KC = 4 if ABOX <= 64 else 2
     n_pg = P // 4
-    if MM == 64:
-        gemm = _get("gemm_t", _make_gemm_t, BN, ABOX, KC, True)
-    else:
-        gemm = _get("gemm", _make_gemm, BN, ABOX, KC, MM, True)
+    gemm = stages["gemm_t" if MM == 64 else "gemm"]
     NQ = max(nsel, 1)
     idxq = torch.empty(NQ, 512, dtype=torch.bfloat16, device=dev)
     sel = torch.zeros(NQ, W, dtype=torch.int32, device=dev).view(torch.uint32)
@@ -4291,14 +4307,13 @@ def setup(data, budget):
     if nsel > 0 and 1 <= Kg <= SM_KMAX and L <= SM_TOK:
 
         dbg = DEBUG is not None
-        nks = -(-(4 * Kg + 3) // 16)
         Gd = max(n_groups, 1) if dbg else 1
         iq_d = torch.zeros(NQ, 4, 128, dtype=torch.bfloat16, device=dev)
         ik_d = torch.zeros(Gd, 128, dtype=torch.bfloat16, device=dev)
         sc_d = torch.zeros(NQ, Gd, dtype=torch.float32, device=dev)
         keep += [iq_d, ik_d, sc_d]
         if MM == 64 and ABOX <= 16:
-            fs = _get("fsmall", _make_fsmall, dbg, nks, BN, ABOX, KC)
+            fs = stages["fsmall"]
             hsync = torch.zeros(2, dtype=torch.int32, device=dev).view(torch.uint32)
             keep.append(hsync)
             pre_main[:] = [
@@ -4309,7 +4324,7 @@ def setup(data, budget):
                 )
             ]
         else:
-            fused = _get("small", _make_small, dbg, nks)
+            fused = stages["small"]
             pre_main.append(
                 lambda: fused(
                     idxq, newk, pref, qw, kw, cos, sin, q, k, v, out, iq_d, ik_d, sc_d, sel,
@@ -4339,13 +4354,6 @@ def setup(data, budget):
     selp = _AttnPart(list(range(mt_split, n_mt)), R, P, sel_nsm, dev) if mt_split < n_mt else None
     dense = None
 
-    def _combine_for(part):
-        mns = max(c[3] for c in part.comb)
-        if mns <= COMB_X_MAX_NS:
-            wpr = 4 if mns > 8 else 2
-            return _get("combine_x", _make_combine_x, wpr, -(-mns // wpr))
-        return _get("combine", _make_combine)
-
     if nsel > 0:
         GPW = W * 32
         GPT = max(1, -(-GPW // 512))
@@ -4359,18 +4367,17 @@ def setup(data, budget):
         keep += [iq, ik, nrm]
         fused_sel = mt_split == 0
 
-        early_sel = fused_sel and -(-nsel // CSEL_CR) <= CSEL_EARLY_MAX_CL
-        prep = _get("prep", _make_prep, True, early_sel)
+        prep = stages["prep"]
 
         if fused_sel:
             NCL = -(-nsel // CSEL_CR)
-            csel = _get("csel", _make_csel, GPT, CSEL_CR, DEBUG is not None)
+            csel = stages["csel"]
         else:
             NB_S = 32 if NQ * 4 <= 32 else 64
-            scores = _get("scores_tc", _make_scores_tc, NB_S)
+            scores = stages["scores_tc"]
             n_mt_s = -(-n_groups // 128)
             n_nt_s = -(-(NQ * 4) // NB_S)
-            select = _get("select_band", _make_select_band, GPT)
+            select = stages["select_band"]
         sk = torch.empty(NQ, GP, dtype=torch.int32, device=dev).view(torch.uint32)
         keep.append(sk)
 
@@ -4390,7 +4397,7 @@ def setup(data, budget):
             post_main.append(lambda: select(sk, nrm, ik, iq, sel, NQ, GP, W, G, NN, P, r_sel0, Kg))
 
     if selp is not None:
-        attn_s = _get("attn", _make_attn, True)
+        attn_s = stages["attn"]
         keep.append(selp)
         post_main.append(
             lambda: attn_s(
@@ -4399,12 +4406,12 @@ def setup(data, budget):
             )
         )
         if selp.NC > 0:
-            comb_s = _combine_for(selp)
+            comb_s = stages["combine_x"] if "combine_x" in stages else stages["combine"]
             post_main.append(
                 lambda: comb_s(selp.opart, selp.lse, out, selp.comb_t, R, selp.NC, selp.NP)
             )
     if dense_tab is not None:
-        pattn = _get("pattn", _make_pattn)
+        pattn = stages["pattn"]
         keep += [dense_tab, dense_ctr]
         tgt = side2 if nsel > 0 else post_main
         NId = dense_tab.shape[0]

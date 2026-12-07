@@ -8,19 +8,15 @@ import secrets
 import torch
 
 from tirx_kernels.bench._checks import compare_attention_rows
-from tirx_kernels.bench._runner import choose_device, config_from_env, run_benchmark
+
 from . import baseline as native
-from .ops import reference
+from .ops import reference as attention_reference
 
 TASK_NAME = "rubin_qsa_prefill"
 CACHE_KEY_MAX_ROW_RMS_RATIO = 0.002
 
 
-def default_config():
-    return config_from_env(warmup=3, iters=30, trials=3)
-
-
-def make_workloads(config=None):
+def make_workloads():
     cases = []
     for prefix, rows, budget, mode in (
         (0, 7, 2048, "short_tail"),
@@ -152,12 +148,12 @@ def make_inputs(entry, device):
     return hidden, proj, raw, qw, kw, cos, sin, q, k, v, a["budget"]
 
 
-def tirx_prepare(solution, *args):
+def tirx_prepare(solution, *args, backend_config=None):
     names = ("hidden", "projection", "prefix_keys", "qw", "kw", "cos", "sin", "q", "k", "v")
     data = dict(zip(names, args[:-1], strict=True))
     data["output"] = torch.empty_like(data["q"])
     data["new_keys"] = data["q"].new_empty(len(data["q"]), 128)
-    return solution.setup(data, args[-1]), data
+    return solution.setup(data, args[-1], backend_config=backend_config), data
 
 
 def tirx_run(call, data):
@@ -191,34 +187,18 @@ def compare(got, ref, *args):
     return ok, max(max_delta, attn_abs), max(max_rel, attn_rel), max(max_ratio, attn_ratio), matched, note
 
 
-def oracle(*args):
-    out, keys = reference(*args)
+def reference(*args):
+    out, keys = attention_reference(*args)
     return out.bfloat16(), keys
 
 
-def run_suite(*, candidate_fn, candidate_prepare_fn, compare_baseline=False, config=None, workloads=None):
-    cfg = config or default_config()
-    return run_benchmark(
-        name=TASK_NAME,
-        workloads=make_workloads(cfg) if workloads is None else workloads,
-        make_inputs=make_inputs,
-        baseline_fn=native.run if compare_baseline else None,
-        baseline_prepare_fn=native.prepare if compare_baseline else None,
-        reference_fn=oracle,
-        compare_fn=compare,
-        candidate_fn=candidate_fn,
-        candidate_prepare_fn=candidate_prepare_fn,
-        device=choose_device(cfg.device),
-        warmup=cfg.warmup,
-        iters=cfg.iters,
-        trials=cfg.trials,
-        atol=0.0,
-        rtol=0.0,
-        required_matched_ratio=1.0,
-        group_axis="prefix",
-        static_inputs=(1, 3, 4, 5, 6),
-        graph_replay=True,
-        require_all_cases=True,
-        check_input_dependence=True,
-        check_after_timing=True,
-    )
+prepare_baseline = native.prepare
+baseline = native.run
+
+STATIC_INPUTS = (1, 3, 4, 5, 6)
+
+
+def precompile_baseline(axes):
+    from . import incumbent
+
+    incumbent.precompile(axes, None)
