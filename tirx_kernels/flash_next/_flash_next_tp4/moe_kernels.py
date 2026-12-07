@@ -3,7 +3,7 @@
 
 import tirx_kernels.tirx_lite as txl
 
-from tirx_kernels.moe._flash_next_tp4 import ar_kernel as AR
+from tirx_kernels.flash_next._flash_next_tp4 import ar_kernel as AR
 
 SILU_THREADS = 128
 H = AR.H

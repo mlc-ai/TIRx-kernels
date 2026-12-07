@@ -10,7 +10,7 @@ from tirx_kernels.runner import compile_kernel
 
 KERNEL_META = {
     "name": "rubin_dsa_indexer",
-    "category": "attention",
+    "category": "dsa_indexer",
     "runtime_cuda_archs": ["sm_107a"],
 }
 
@@ -2015,7 +2015,7 @@ CONFIGS = [{"label": "full_suite"}]
 def run_test(**kwargs):
     """Run all timing and adversarial correctness cases from the harness task."""
     from flashinfer_bench_evolve.tasks.rubin_dsa_indexer import benchmark
-    from tirx_kernels.attention import rubin_dsa_indexer as candidate
+    from tirx_kernels.dsa_indexer import rubin_dsa_indexer as candidate
 
     rows = benchmark.run_suite(
         candidate_fn=benchmark.tirx_run,

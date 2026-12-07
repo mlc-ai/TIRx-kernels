@@ -14,7 +14,7 @@ import tirx_kernels.tirx_lite as txl
 
 KERNEL_META = {
     "name": "rubin_dense_prefill",
-    "category": "attention",
+    "category": "dense_attention",
     "runtime_cuda_archs": ["sm_107a"],
 }
 
@@ -2283,7 +2283,7 @@ CONFIGS = [{"label": "full_suite"}]
 def run_test(**kwargs):
     """Run all timing and adversarial correctness cases from the harness task."""
     from flashinfer_bench_evolve.tasks.rubin_dense_prefill import benchmark
-    from tirx_kernels.attention import rubin_dense_prefill as candidate
+    from tirx_kernels.dense_attention import rubin_dense_prefill as candidate
 
     rows = benchmark.run_suite(
         candidate_fn=benchmark.tirx_run,

@@ -14,7 +14,7 @@ from tirx_kernels.runner import compile_kernel
 
 KERNEL_META = {
     "name": "rubin_paged_decode",
-    "category": "attention",
+    "category": "dense_attention",
     "runtime_cuda_archs": ["sm_107a"],
 }
 
@@ -4517,7 +4517,7 @@ CONFIGS = [{"label": "full_suite"}]
 def run_test(**kwargs):
     """Run all timing and adversarial correctness cases from the harness task."""
     from flashinfer_bench_evolve.tasks.rubin_paged_decode import benchmark
-    from tirx_kernels.attention import rubin_paged_decode as candidate
+    from tirx_kernels.dense_attention import rubin_paged_decode as candidate
 
     rows = benchmark.run_suite(
         candidate_fn=benchmark.tirx_run,
