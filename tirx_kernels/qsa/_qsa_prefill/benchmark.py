@@ -7,12 +7,8 @@ import secrets
 
 import torch
 
-from tirx_kernels.test._rubin import (
-    choose_device,
-    compare_attention_rows,
-    config_from_env,
-    run_benchmark,
-)
+from tirx_kernels.bench._checks import compare_attention_rows
+from tirx_kernels.bench._runner import choose_device, config_from_env, run_benchmark
 from . import baseline as native
 from .ops import reference
 

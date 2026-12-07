@@ -10,13 +10,8 @@ import torch
 import torch.nn.functional as F
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
-from tirx_kernels.test._rubin import (
-    choose_device,
-    compare_attention_rows,
-    config_from_env,
-    normalize_outputs,
-    run_benchmark,
-)
+from tirx_kernels.bench._checks import compare_attention_rows, normalize_outputs
+from tirx_kernels.bench._runner import choose_device, config_from_env, run_benchmark
 
 TASK_NAME = "rubin_dense_prefill"
 

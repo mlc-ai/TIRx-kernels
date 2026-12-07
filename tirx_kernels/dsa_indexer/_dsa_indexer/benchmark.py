@@ -8,7 +8,7 @@ import secrets
 
 import torch
 
-from tirx_kernels.test._rubin import choose_device, config_from_env, run_benchmark
+from tirx_kernels.bench._runner import choose_device, config_from_env, run_benchmark
 
 TASK_NAME = "rubin_dsa_indexer"
 
