@@ -21,27 +21,27 @@ CONFIGS = [{"label": "full_step"}]
 
 
 def run_test(**kwargs):
-    """Run the harness qualification across four local ranks."""
-    import json
-    import os
+    """Verify synthetic full-step decode and MTP trajectories on four local GPUs."""
     import subprocess
     import sys
     import tempfile
-    from pathlib import Path
-    from unittest import SkipTest
 
-    inputs = ("TIRX_FLASH_FIXTURE", "TIRX_FLASH_CHECKPOINT", "TIRX_FLASH_WEIGHT_LOADER")
-    if any(not os.environ.get(key) for key in inputs):
-        raise SkipTest("Configure the four-rank harness fixture, checkpoint and weight loader")
-    fixture, checkpoint, loader = (os.environ[key] for key in inputs)
-    candidate = Path(__file__).with_name("_flash_next_tp4") / "solution.py"
-    with tempfile.TemporaryDirectory() as tmp:
-        result = Path(tmp) / "result.json"
-        subprocess.run([
-            sys.executable, "-m", "torch.distributed.run", "--standalone", "--nproc-per-node=4",
-            "-m", "flashinfer_bench_evolve.tasks.rubin_flash_next.benchmark",
-            "--fixture", fixture, "--checkpoint", checkpoint, "--weight-loader", loader,
-            "--solution", str(candidate), "--result", str(result), "--all",
-        ], check=True)
-        if json.loads(result.read_text()).get("qualified") is not True:
-            raise AssertionError("Full-step qualification failed")
+    from ._flash_next_tp4.build import binaries
+
+    binaries()
+    with tempfile.TemporaryDirectory() as outputs:
+        for role in ("reference", "candidate"):
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "torch.distributed.run",
+                    "--standalone",
+                    "--nproc-per-node=4",
+                    "-m",
+                    "tirx_kernels.flash_next._flash_next_tp4.verify",
+                    role,
+                    outputs,
+                ],
+                check=True,
+            )

@@ -9,10 +9,7 @@ import torch
 import triton
 import triton.language as tl
 
-try:
-    import vllm_qsa as VQ
-except ImportError:
-    from flashinfer_bench_evolve.tasks.rubin_flash_next import vllm_qsa as VQ
+from .runtime import vllm_qsa as VQ
 
 @triton.jit
 def _norm_rope(

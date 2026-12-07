@@ -7,11 +7,11 @@ import ctypes
 import hashlib
 import json
 import re
-from pathlib import Path
+from .build import binaries
 
 import torch
 
-HERE = Path(__file__).resolve().parent
+HERE = binaries()
 _CTYPES = {"int64_t": ctypes.c_int64, "int": ctypes.c_int, "int32_t": ctypes.c_int, "float": ctypes.c_float}
 
 def _check(res):

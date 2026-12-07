@@ -47,10 +47,18 @@ _CFG = {}
 LAUNCH_PDL = True
 PREFETCH = False
 
-def supported(x: torch.Tensor, w: torch.Tensor) -> bool:
+def _matrix_supported(x: torch.Tensor, w: torch.Tensor) -> bool:
     return (x.dim() == 2 and w.dim() == 2 and x.dtype == BF16 and w.dtype == BF16 and x.shape[0] <= 16
             and x.shape[1] == w.shape[1] and x.stride(1) == 1 and w.is_contiguous() and w.shape[1] % 64 == 0
             and x.is_cuda)
+
+def supported(x: torch.Tensor, w: torch.Tensor) -> bool:
+    # The specialized sequential- and split-K projections reproduce the BF16
+    # accumulation order of cuBLAS 13.1.1 for the selected shapes.
+    from .runtime import cublas131
+
+    return _matrix_supported(x, w) and cublas131.version(x.device) == 130101
+
 
 def gemv(x: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
     T, K = x.shape
@@ -250,7 +258,7 @@ ROUTER_KH = 1280
 BA_SPLIT = 128
 
 def router_supported(x: torch.Tensor, w: torch.Tensor) -> bool:
-    return (supported(x, w) and x.shape[0] in ROUTER_T and tuple(w.shape) == (512, 2 * ROUTER_KH))
+    return (_matrix_supported(x, w) and x.shape[0] in ROUTER_T and tuple(w.shape) == (512, 2 * ROUTER_KH))
 
 ROUTER_BD = False
 ROUTER_BD_WARPS = 4
@@ -263,6 +271,10 @@ ROUTER_B3_STAGES = 4
 
 def router(x: torch.Tensor, w: torch.Tensor) -> torch.Tensor:
 
+    if not supported(x, w):
+        from .runtime import cublas131
+
+        return cublas131.linear(x, w)
     T, K = x.shape
     N = w.shape[0]
     out = torch.empty(T, N, dtype=BF16, device=x.device)

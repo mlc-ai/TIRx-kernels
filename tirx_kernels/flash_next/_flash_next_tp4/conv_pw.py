@@ -13,10 +13,7 @@ os.environ.setdefault("TRITON_DEFAULT_FP_FUSION", "1")
 import triton
 import triton.language as tl
 
-try:
-    import vllm_gdn as VG
-except ImportError:
-    from flashinfer_bench_evolve.tasks.rubin_flash_next import vllm_gdn as VG
+from .runtime import vllm_gdn as VG
 
 @triton.jit(do_not_specialize_on_alignment=["num_cache_lines"])
 def _conv_pw_kernel(

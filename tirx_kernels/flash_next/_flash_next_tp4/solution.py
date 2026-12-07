@@ -3,12 +3,12 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from .build import binaries
 
 import torch
 import torch.distributed as dist
 
-HERE = Path(__file__).resolve().parent
+HERE = binaries()
 from tirx_kernels.flash_next._flash_next_tp4.launch import Kernel
 from tirx_kernels.flash_next._flash_next_tp4 import gemv as GV
 from tirx_kernels.flash_next._flash_next_tp4 import arnorm as ARN
@@ -18,14 +18,9 @@ GV.PREFETCH = True
 GV.ROUTER_BD = True
 GV.ROUTER_BD_MAX_T = 4
 
-try:
-    import model as M
-    import vllm_gdn as VG
-    import vllm_qsa as VQ
-except ImportError:
-    from flashinfer_bench_evolve.tasks.rubin_flash_next import model as M
-    from flashinfer_bench_evolve.tasks.rubin_flash_next import vllm_gdn as VG
-    from flashinfer_bench_evolve.tasks.rubin_flash_next import vllm_qsa as VQ
+from .runtime import model as M
+from .runtime import vllm_gdn as VG
+from .runtime import vllm_qsa as VQ
 
 BF16 = torch.bfloat16
 AR_MAX_T = 64
@@ -76,10 +71,7 @@ def _lin(x, w):
 
 AG_MAX_T = 16
 
-try:
-    import cublas131 as C131
-except ImportError:
-    from flashinfer_bench_evolve.tasks.rubin_flash_next import cublas131 as C131
+from .runtime import cublas131 as C131
 
 def _install_gdn_mtp_pdl():
     import hashlib as _hl
