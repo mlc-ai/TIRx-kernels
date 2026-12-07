@@ -1,10 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
+"""Grouped QSA prefill with index projection, selection and sparse attention."""
+
 import torch
 
 import tirx_kernels.tirx_lite as txl
 from tirx_kernels.runner import compile_kernel
+
+KERNEL_META = {
+    "name": "rubin_qsa_prefill",
+    "category": "attention",
+    "runtime_cuda_archs": ["sm_107a"],
+}
 
 CFG = {"cuda": {"arch": "sm_107a", "compiler": "nvcc", "target_format": "cubin"}}
 FULL = 0xFFFFFFFF
@@ -4519,3 +4527,20 @@ def setup(data, budget):
         cur.wait_event(ev2)
 
     return run
+
+
+CONFIGS = [{"label": "full_suite"}]
+
+
+def run_test(**kwargs):
+    """Run all timing and adversarial correctness cases from the harness task."""
+    from flashinfer_bench_evolve.tasks.rubin_qsa_prefill import benchmark
+    from tirx_kernels.attention import rubin_qsa_prefill as candidate
+
+    rows = benchmark.run_suite(
+        candidate_fn=benchmark.tirx_run,
+        candidate_prepare_fn=lambda *args: benchmark.tirx_prepare(candidate, *args),
+    )
+    if not rows or not all(row["passed"] for row in rows):
+        raise AssertionError("Workload correctness check failed")
+    return rows

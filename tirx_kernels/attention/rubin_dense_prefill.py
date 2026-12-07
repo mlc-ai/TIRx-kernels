@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
+"""Dense BF16 prefill with tiled online softmax and split-work reduction."""
+
 import ctypes
 import math
 
@@ -9,6 +11,12 @@ import tvm_ffi
 import tvm_tirx
 
 import tirx_kernels.tirx_lite as txl
+
+KERNEL_META = {
+    "name": "rubin_dense_prefill",
+    "category": "attention",
+    "runtime_cuda_archs": ["sm_107a"],
+}
 
 NUM_HEADS = 8
 BLK_M = 128
@@ -2267,3 +2275,20 @@ def setup(data, causal):
 
     run._keep_alive = (q, k, v, out, maps, argv)
     return run
+
+
+CONFIGS = [{"label": "full_suite"}]
+
+
+def run_test(**kwargs):
+    """Run all timing and adversarial correctness cases from the harness task."""
+    from flashinfer_bench_evolve.tasks.rubin_dense_prefill import benchmark
+    from tirx_kernels.attention import rubin_dense_prefill as candidate
+
+    rows = benchmark.run_suite(
+        candidate_fn=benchmark.tirx_run,
+        candidate_prepare_fn=lambda *args: benchmark.tirx_prepare(candidate, *args),
+    )
+    if not rows or not all(row["passed"] for row in rows):
+        raise AssertionError("Workload correctness check failed")
+    return rows

@@ -5,14 +5,14 @@
 
 KERNEL_META = {
     "name": "rubin_flash_next_tp4",
-    "category": "ported.tirx_harness",
+    "category": "moe",
     "runtime_cuda_archs": ["sm_107a"],
 }
 
 
 def setup(data):
     """Prepare a replayable call using the workload input and output buffers."""
-    from tirx_kernels.ported.tirx_harness._flash_next_tp4.solution import setup as prepare
+    from tirx_kernels.moe._flash_next_tp4.solution import setup as prepare
 
     return prepare(data)
 

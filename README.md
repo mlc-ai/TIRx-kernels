@@ -24,7 +24,11 @@ keeps them in sync.
 - **Normalization:**
   [`rmsnorm`](tirx_kernels/norm/rmsnorm.py)
 - **Attention:**
-  [`flash_attention2`](tirx_kernels/attention/flash_attention2.py) ⟨sm_120a⟩
+  [`flash_attention2`](tirx_kernels/attention/flash_attention2.py) ⟨sm_120a⟩,
+  [`rubin_dense_prefill`](tirx_kernels/attention/rubin_dense_prefill.py) ⟨sm_107a⟩,
+  [`rubin_dsa_indexer`](tirx_kernels/attention/rubin_dsa_indexer.py) ⟨sm_107a⟩,
+  [`rubin_paged_decode`](tirx_kernels/attention/rubin_paged_decode.py) ⟨sm_107a⟩,
+  [`rubin_qsa_prefill`](tirx_kernels/attention/rubin_qsa_prefill.py) ⟨sm_107a⟩
 - **Distributed:**
   [`allgather_gemm`](tirx_kernels/gemm/allgather_gemm.py) ⟨sm_100a⟩,
   [`gemm_reduce_scatter`](tirx_kernels/gemm/gemm_reduce_scatter.py) ⟨sm_100a⟩
@@ -32,6 +36,8 @@ keeps them in sync.
   [`kda_forward_portfolio_multishape`](tirx_kernels/kda/kda_forward_portfolio_multishape.py) ⟨sm_100a⟩
 - **Qwen3-Next TP4 Alpha-MoE FP8:**
   [`alphamoe_fp8_blockscale_qwen3next`](tirx_kernels/moe/alphamoe_fp8_blockscale_qwen3next.py) ⟨sm_100a⟩
+- **Qwen Flash-Next TP4:**
+  [`rubin_flash_next_tp4`](tirx_kernels/moe/rubin_flash_next_tp4.py) ⟨sm_107a⟩
 - **KDA backward:**
   [`kda_backward_packed`](tirx_kernels/kda/kda_backward_packed.py) ⟨sm_100a⟩
 - **KDA decode:**
@@ -192,15 +198,6 @@ Grouped by the FlashInfer Python entry point each port backs.
   [`msa_sparse_atten_fwd_sm100`](tirx_kernels/ported/msa/sparse_atten_fwd.py),
   [`msa_sparse_atten_fwd_nvfp4_kv_sm100`](tirx_kernels/ported/msa/sparse_atten_fwd_nvfp4_kv.py),
   [`msa_sparse_atten_fwd_combine_sm100`](tirx_kernels/ported/msa/sparse_atten_fwd_combine.py)
-
-### TIRx harness ports
-
-- **Attention and model execution:**
-  [`rubin_dense_prefill`](tirx_kernels/ported/tirx_harness/rubin_dense_prefill.py) ⟨sm_107a⟩,
-  [`rubin_dsa_indexer`](tirx_kernels/ported/tirx_harness/rubin_dsa_indexer.py) ⟨sm_107a⟩,
-  [`rubin_flash_next_tp4`](tirx_kernels/ported/tirx_harness/rubin_flash_next_tp4.py) ⟨sm_107a⟩,
-  [`rubin_paged_decode`](tirx_kernels/ported/tirx_harness/rubin_paged_decode.py) ⟨sm_107a⟩,
-  [`rubin_qsa_prefill`](tirx_kernels/ported/tirx_harness/rubin_qsa_prefill.py) ⟨sm_107a⟩
 
 ## Performance
 

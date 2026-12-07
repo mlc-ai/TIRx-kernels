@@ -9,10 +9,10 @@ import torch
 import torch.distributed as dist
 
 HERE = Path(__file__).resolve().parent
-from tirx_kernels.ported.tirx_harness._flash_next_tp4.launch import Kernel
-from tirx_kernels.ported.tirx_harness._flash_next_tp4 import gemv as GV
-from tirx_kernels.ported.tirx_harness._flash_next_tp4 import arnorm as ARN
-from tirx_kernels.ported.tirx_harness._flash_next_tp4 import moe as MOE
+from tirx_kernels.moe._flash_next_tp4.launch import Kernel
+from tirx_kernels.moe._flash_next_tp4 import gemv as GV
+from tirx_kernels.moe._flash_next_tp4 import arnorm as ARN
+from tirx_kernels.moe._flash_next_tp4 import moe as MOE
 
 GV.PREFETCH = True
 GV.ROUTER_BD = True
@@ -220,13 +220,13 @@ VQ._LAUNCH_PDL = True
 
 FLA_PW = _os.environ.get("EXACT_V65_FLA_PW", "1") == "1"
 if FLA_PW:
-    from tirx_kernels.ported.tirx_harness._flash_next_tp4 import gdn_decode_pw as _GDPW
+    from tirx_kernels.moe._flash_next_tp4 import gdn_decode_pw as _GDPW
 
     VG.fused_recurrent_gated_delta_rule_packed_decode = _GDPW.fused_recurrent_gated_delta_rule_packed_decode
 
 CONV_PW = _os.environ.get("EXACT_V66_CONV_PW", "1") == "1"
 if CONV_PW:
-    from tirx_kernels.ported.tirx_harness._flash_next_tp4 import conv_pw as _CPW
+    from tirx_kernels.moe._flash_next_tp4 import conv_pw as _CPW
 
     VG.causal_conv1d_update = _CPW.causal_conv1d_update
 
@@ -240,7 +240,7 @@ HC_BPF = _os.environ.get("EXACT_V67_HC_BPF", "1") == "1"
 if HC_BPF:
     import importlib as _il
 
-    from tirx_kernels.ported.tirx_harness._flash_next_tp4 import hc_mma_pw as _HCPW
+    from tirx_kernels.moe._flash_next_tp4 import hc_mma_pw as _HCPW
 
     _pkg = getattr(M.VH, "__package__", None)
     _mma_mod = _il.import_module(f"{_pkg}.vllm_cute_hc_mma" if _pkg else "vllm_cute_hc_mma")
@@ -248,11 +248,11 @@ if HC_BPF:
 
 LN_PW = _os.environ.get("EXACT_V69_LN_PW", "1") == "1"
 if LN_PW:
-    from tirx_kernels.ported.tirx_harness._flash_next_tp4 import ln_pw as _LNPW
+    from tirx_kernels.moe._flash_next_tp4 import ln_pw as _LNPW
 
 QSA_PW = _os.environ.get("EXACT_V70_QSA_PW", "1") == "1"
 if QSA_PW:
-    from tirx_kernels.ported.tirx_harness._flash_next_tp4 import qsa_prep_pw as _QPPW
+    from tirx_kernels.moe._flash_next_tp4 import qsa_prep_pw as _QPPW
 
 M.VH._LAUNCH_PDL = True
 M.VP._LAUNCH_PDL = True

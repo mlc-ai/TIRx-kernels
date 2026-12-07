@@ -1,10 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
+"""Signed DSA scoring with stable top-k selection."""
+
 import torch
 
 import tirx_kernels.tirx_lite as txl
 from tirx_kernels.runner import compile_kernel
+
+KERNEL_META = {
+    "name": "rubin_dsa_indexer",
+    "category": "attention",
+    "runtime_cuda_archs": ["sm_107a"],
+}
 
 _BACKEND = {
     "cuda": {"arch": "sm_107a", "compiler": "nvcc", "target_format": "cubin", "nvcc": ["--ftz=false"]}
@@ -1999,3 +2007,20 @@ def setup(data, budget):
         ex(q, k, w, cu_q, cu_k, offsets, ids, scores, scratch, tmin, tmin1, counter)
 
     return call
+
+
+CONFIGS = [{"label": "full_suite"}]
+
+
+def run_test(**kwargs):
+    """Run all timing and adversarial correctness cases from the harness task."""
+    from flashinfer_bench_evolve.tasks.rubin_dsa_indexer import benchmark
+    from tirx_kernels.attention import rubin_dsa_indexer as candidate
+
+    rows = benchmark.run_suite(
+        candidate_fn=benchmark.tirx_run,
+        candidate_prepare_fn=lambda *args: benchmark.tirx_prepare(candidate, *args),
+    )
+    if not rows or not all(row["passed"] for row in rows):
+        raise AssertionError("Workload correctness check failed")
+    return rows

@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
+"""Paged GQA decode with split-KV partial-result reduction."""
+
 import bisect
 import math
 import shutil
@@ -9,6 +11,12 @@ import torch
 
 import tirx_kernels.tirx_lite as txl
 from tirx_kernels.runner import compile_kernel
+
+KERNEL_META = {
+    "name": "rubin_paged_decode",
+    "category": "attention",
+    "runtime_cuda_archs": ["sm_107a"],
+}
 
 ARCH = "sm_107a"
 
@@ -4501,3 +4509,20 @@ def setup(data):
 
     run.parts = {"partial": run_partial, "merge": run_merge}
     return run
+
+
+CONFIGS = [{"label": "full_suite"}]
+
+
+def run_test(**kwargs):
+    """Run all timing and adversarial correctness cases from the harness task."""
+    from flashinfer_bench_evolve.tasks.rubin_paged_decode import benchmark
+    from tirx_kernels.attention import rubin_paged_decode as candidate
+
+    rows = benchmark.run_suite(
+        candidate_fn=benchmark.tirx_run,
+        candidate_prepare_fn=lambda *args: benchmark.tirx_prepare(candidate, *args),
+    )
+    if not rows or not all(row["passed"] for row in rows):
+        raise AssertionError("Workload correctness check failed")
+    return rows
