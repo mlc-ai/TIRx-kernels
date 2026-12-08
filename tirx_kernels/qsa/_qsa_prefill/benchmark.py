@@ -1,0 +1,204 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright TIRx authors
+
+"""Grouped QSA, with hidden-state index projection and raw prefix cache as inputs."""
+
+import secrets
+
+import torch
+
+from tirx_kernels.bench._checks import compare_attention_rows
+
+from . import baseline as native
+from .ops import reference as attention_reference
+
+TASK_NAME = "rubin_qsa_prefill"
+CACHE_KEY_MAX_ROW_RMS_RATIO = 0.002
+
+
+def make_workloads():
+    cases = []
+    for prefix, rows, budget, mode in (
+        (0, 7, 2048, "short_tail"),
+        (0, 2113, 2048, "regular"),
+        (8059, 128, 2048, "regular"),
+        (61, 8, 16, "regular"),
+        (4093, 8, 2048, "regular"),
+        (2051, 33, 2048, "regular"),
+        (97, 13, 16, "discrete"),
+        (4093, 8, 2048, "ties"),
+        (61, 8, 16, "cutoff"),
+        (2053, 8, 2048, "cutoff"),
+        (61, 8, 16, "pool_cancellation"),
+        (2053, 8, 2048, "pool_cancellation"),
+        (4093, 8, 2048, "split_cancellation"),
+        (61, 7, 16, "range"),
+        (29, 7, 2048, "mantissa"),
+    ):
+        cases.append(
+            dict(
+                id=f"{prefix}-{rows}-{mode}",
+                suite="official" if mode == "regular" else "stress",
+                timed=mode == "regular",
+                axes=dict(prefix=prefix, rows=rows, budget=budget, mode=mode),
+            )
+        )
+    return cases
+
+
+def make_inputs(entry, device):
+    a = entry["axes"]
+    prefix, rows = a["prefix"], a["rows"]
+    length = prefix + rows
+    gen = torch.Generator(device=device).manual_seed(secrets.randbits(63))
+
+    def sample(*shape):
+        return torch.randn(shape, dtype=torch.bfloat16, device=device, generator=gen)
+
+    hidden, proj = sample(rows, 2560).round(), sample(640, 2560).round()
+    raw, qw, kw = sample(prefix, 128), sample(128) / 8, sample(128) / 8
+    phase = torch.arange(length, device=device)[:, None] * 1e7 ** (
+        -torch.arange(32, device=device) / 32
+    )
+    phase = torch.cat([phase, phase], -1)
+    cos, sin = phase.cos().bfloat16(), phase.sin().bfloat16()
+    q, k, v = sample(rows, 24, 256), sample(length, 2, 256), sample(length, 2, 256)
+    if a["mode"] == "ties":
+        proj.zero_()
+    if a["mode"] == "discrete":
+        proj.zero_()
+        proj[:512, 0] = 1
+        hidden[:, 0] = 1
+        raw.fill_(-1)
+        raw[::8] = 8
+        sin.zero_()
+        cos.fill_(1)
+        q.zero_()
+        # Values identify visible token positions under uniform attention.
+        v.zero_()
+        ids = torch.arange(length, device=device)
+        v[ids, :, ids % 256] = 1
+    if a["mode"] == "cutoff":
+        # Two groups straddle the last slot by less than one FP32 score ULP.
+        hidden.zero_()
+        hidden[:, 0] = 1
+        proj.zero_()
+        proj[:2, 0] = 1
+        proj[2, 0] = 2**-14
+        qw.zero_()
+        kw.zero_()
+        sin.zero_()
+        cos.fill_(1)
+        raw.zero_()
+        raw[:, 0] = -1
+        disputed = 4 * (a["budget"] // 4 - 1)
+        raw[:disputed, :2] = 1
+        raw[disputed:disputed + 8, 0] = 1
+        raw[disputed:disputed + 4, 2] = -(2**-14)
+        raw[disputed + 4:disputed + 8, 2] = 2**-14
+        q.zero_()
+        k.zero_()
+        v.zero_()
+        v[disputed:disputed + 4] = -1
+        v[disputed + 4:disputed + 8] = 1
+    if a["mode"] == "pool_cancellation":
+        hidden.zero_()
+        hidden[:, 0] = 1
+        proj.zero_()
+        proj[0, 0] = 1
+        qw.zero_()
+        kw.zero_()
+        sin.zero_()
+        cos.fill_(1)
+        raw.zero_()
+        raw[:, 0] = -1
+        disputed = 4 * (a["budget"] // 4 - 1)
+        raw[:disputed, 0] = 1
+        # Sequential FP32 computes zero for the lower-ID group; FP64 gives 0.25.
+        # The next group has a small, definite positive score.
+        raw[disputed:disputed+4, 0] = raw.new_tensor([2**28, 1, -(2**28), 0])
+        raw[disputed+4:disputed+8, :2] = 1
+        q.zero_()
+        k.zero_()
+        v.zero_()
+        v[disputed:disputed+4] = -1
+        v[disputed+4:disputed+8] = 1
+    if a["mode"] == "split_cancellation":
+        # The first 2048 tokens win tied scores. The numerator is +1 after
+        # cross-tile cancellation. A BF16 split numerator can erase it.
+        proj.zero_()
+        q.zero_()
+        k.zero_()
+        v.zero_()
+        v[:128] = 1
+        v[0] = 2
+        v[1024:1152] = -1
+        v[:128].mul_(4)
+        v[1024:1152].mul_(4)
+        v[0] = 5
+    if a["mode"] == "mantissa":
+        q.fill_(32)
+        k.fill_(1)
+        k[1::2] = 1 + 1 / 128
+        v.fill_(-1)
+        v[1::2] = 1
+    if a["mode"] == "range":
+        q.mul_(2**18)
+        k.mul_(2**-18)
+    return hidden, proj, raw, qw, kw, cos, sin, q, k, v, a["budget"]
+
+
+def tirx_prepare(solution, *args, backend_config=None):
+    names = ("hidden", "projection", "prefix_keys", "qw", "kw", "cos", "sin", "q", "k", "v")
+    data = dict(zip(names, args[:-1], strict=True))
+    data["output"] = torch.empty_like(data["q"])
+    data["new_keys"] = data["q"].new_empty(len(data["q"]), 128)
+    return solution.setup(data, args[-1], backend_config=backend_config), data
+
+
+def tirx_run(call, data):
+    call()
+    return data["output"], data["new_keys"]
+
+
+def compare(got, ref, *args):
+    if len(got) != 2 or any(
+        g.shape != r.shape or g.dtype != r.dtype or g.device != r.device for g, r in zip(got, ref)
+    ):
+        return False, float("inf"), float("inf"), float("inf"), 0.0, "wrong outputs"
+    # Each token writes its own cache row. Measure its error independently so a
+    # long chunk cannot dilute a broken update. FP64 covers the full BF16 range.
+    keys, expected = got[1].double(), ref[1].double()
+    if not (torch.isfinite(keys).all() & torch.isfinite(expected).all()).item():
+        return False, float("inf"), float("inf"), float("inf"), 0.0, "non-finite cache key"
+    delta = (keys - expected).abs()
+    scale = expected.square().mean(-1).sqrt()
+    error = delta.square().mean(-1).sqrt()
+    # An all-zero reference row has no relative scale and must stay zero.
+    ratio = torch.where(scale > 0, error / scale, torch.where(error == 0, 0.0, torch.inf))
+    max_ratio = ratio.amax().item()
+    valid = ratio <= CACHE_KEY_MAX_ROW_RMS_RATIO
+    max_delta = delta.amax().item()
+    peak = delta.amax(-1)
+    max_rel = torch.where(scale > 0, peak / scale, ratio).amax().item()
+    if not valid.all().item():
+        return False, max_delta, max_rel, max_ratio, valid.double().mean().item(), "cache key row RMS ratio"
+    ok, attn_abs, attn_rel, attn_ratio, matched, note = compare_attention_rows(got[0], ref[0])
+    return ok, max(max_delta, attn_abs), max(max_rel, attn_rel), max(max_ratio, attn_ratio), matched, note
+
+
+def reference(*args):
+    out, keys = attention_reference(*args)
+    return out.bfloat16(), keys
+
+
+prepare_baseline = native.prepare
+baseline = native.run
+
+STATIC_INPUTS = (1, 3, 4, 5, 6)
+
+
+def precompile_baseline(axes):
+    from . import incumbent
+
+    incumbent.precompile(axes, None)

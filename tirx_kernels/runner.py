@@ -578,15 +578,22 @@ def defer_gpu_interrupts():
             os.kill(os.getpid(), signal.SIGUSR1)
 
 
-def bench(*args: Any, references: Mapping[str, Any] | None = None, **kwargs: Any):
-    """Run the canonical timer, admitting references only in explicit diagnostic mode."""
+def bench(
+    *args: Any,
+    references: Mapping[str, Any] | None = None,
+    include_references: bool | None = None,
+    **kwargs: Any,
+):
+    """Run the canonical timer. An explicit per-call reference choice overrides the CLI setting."""
     from tvm_tirx.testing.bench import bench as canonical_bench
 
     if _CUDA_ASSIGNMENT is not None:
         validate_current_cuda_assignment("before benchmark setup", restore=True)
 
     checked_references = None
-    if references is not None and external_references_enabled():
+    if include_references is None:
+        include_references = external_references_enabled()
+    if references is not None and include_references:
         checked_references = {}
         for name, builder in references.items():
 

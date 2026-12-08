@@ -25,6 +25,15 @@ keeps them in sync.
   [`rmsnorm`](tirx_kernels/norm/rmsnorm.py)
 - **Attention:**
   [`flash_attention2`](tirx_kernels/attention/flash_attention2.py) ⟨sm_120a⟩
+- **QSA prefill:**
+  [`rubin_qsa_prefill`](tirx_kernels/qsa/rubin_qsa_prefill.py) ⟨sm_107a⟩
+- **DSA Indexer:**
+  [`rubin_dsa_indexer`](tirx_kernels/dsa_indexer/rubin_dsa_indexer.py) ⟨sm_107a⟩
+- **Dense attention:**
+  [`rubin_paged_decode`](tirx_kernels/dense_attention/rubin_paged_decode.py) ⟨sm_107a⟩,
+  [`rubin_dense_prefill`](tirx_kernels/dense_attention/rubin_dense_prefill.py) ⟨sm_107a⟩
+- **Flash-Next TP4:**
+  [`rubin_flash_next_tp4`](tirx_kernels/flash_next/rubin_flash_next_tp4.py) ⟨sm_107a⟩
 - **Distributed:**
   [`allgather_gemm`](tirx_kernels/gemm/allgather_gemm.py) ⟨sm_100a⟩,
   [`gemm_reduce_scatter`](tirx_kernels/gemm/gemm_reduce_scatter.py) ⟨sm_100a⟩
