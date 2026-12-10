@@ -61,6 +61,7 @@ from tvm_tirx.tirx.script import ir_builder as _I
 from . import idioms
 from .entry import Kernel, cta_id, device_entry, kernel, lane_id, thread_id, warp_id
 from .entry import current as _current_session
+from .entry import require_device_region as _require_device_region
 from .smem import (
     KDesc,
     KStep,
@@ -328,6 +329,8 @@ def alloc_tensor(
         )
     if elem_offset not in (None, 0) or byte_offset not in (None, 0):
         raise ValueError("Use an explicitly offset pointer with ptr_byte_offset")
+    if scope != "global":
+        _require_device_region(f'a scope="{scope}" tensor')
     tensor_type = _I.Tensor(shape, dtype, data=data, scope=scope, align=align)
     return _I.bind_(_I.alloc_tensor(ty_args=[tensor_type], annotations=annotations))
 
@@ -355,6 +358,7 @@ def alloc_local(shape, dtype="float32", *, align=-1, annotations=None):
 
 def local_scalar(dtype="float32", init=None, *, name=None, annotations=None):
     """Consume the native emission receipt and return writable scalar storage."""
+    _require_device_region("txl.local_scalar")
     return _I.bind_(_T.local_scalar(dtype, init, name=name, annotations=annotations))
 
 
