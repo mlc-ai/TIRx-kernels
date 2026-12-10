@@ -199,7 +199,20 @@ class _InstructionProxy:
         object.__setattr__(self, "_obj", obj)
 
     def __getattr__(self, name):
-        return _InstructionProxy(getattr(object.__getattribute__(self, "_obj"), name))
+        attr = getattr(object.__getattribute__(self, "_obj"), name)
+        if name.startswith("__") and name.endswith("__"):
+            return attr  # metadata such as __name__ / __signature__, not an instruction
+        return _InstructionProxy(attr)
+
+    # Introspection sees the wrapped builder: inspect.unwrap (and so getsource
+    # and signature) follows __wrapped__, and help()/getdoc read __doc__.
+    @property
+    def __wrapped__(self):
+        return object.__getattribute__(self, "_obj")
+
+    @property
+    def __doc__(self):
+        return object.__getattribute__(self, "_obj").__doc__
 
     def __getitem__(self, key):
         return _InstructionProxy(object.__getattribute__(self, "_obj")[key])
