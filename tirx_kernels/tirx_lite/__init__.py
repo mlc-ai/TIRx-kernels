@@ -41,6 +41,9 @@ instruction or a shape.
 
 from __future__ import annotations
 
+import math as _math
+import struct as _struct
+
 from tvm_tirx.backend.cuda.lang.pipeline import (
     MBarrier,
     Pipeline,
@@ -49,12 +52,15 @@ from tvm_tirx.backend.cuda.lang.pipeline import (
     TMABar,
 )
 from tvm_tirx.backend.cuda.layout import SwizzleMode
+from tvm_tirx.ir import FloatImm as _FloatImm
+from tvm_tirx.ir import IntImm as _IntImm
 from tvm_tirx.script import tirx as _T
 from tvm_tirx.script.ir_builder import IRBuilder
 from tvm_tirx.tirx.script import ir_builder as _I
 
 from . import idioms
 from .entry import Kernel, cta_id, device_entry, kernel, lane_id, thread_id, warp_id
+from .entry import current as _current_session
 from .smem import (
     KDesc,
     KStep,
@@ -359,6 +365,64 @@ def stack_alloca(kind, size=1):
     binding rather than re-evaluated per use.
     """
     return _I.bind_(_T.stack_alloca(kind, size))
+
+
+_BITCAST_FORMATS = {
+    "int8": "b",
+    "uint8": "B",
+    "int16": "h",
+    "uint16": "H",
+    "float16": "e",
+    "int32": "i",
+    "uint32": "I",
+    "float32": "f",
+    "int64": "q",
+    "uint64": "Q",
+    "float64": "d",
+}
+_BITS_FORMATS = {1: "B", 2: "H", 4: "I", 8: "Q"}
+
+
+def _fold_bitcast(value, dtype):
+    """The constant with ``value``'s bits as ``dtype``, or None if not exactly printable."""
+    src, dst = _BITCAST_FORMATS.get(str(value.ty)), _BITCAST_FORMATS.get(dtype)
+    if src is None or dst is None or _struct.calcsize(src) != _struct.calcsize(dst):
+        return None
+    bits = _BITS_FORMATS[_struct.calcsize(src)]
+    if isinstance(value, _IntImm):
+        raw = _struct.pack(bits, value.value % (1 << (8 * _struct.calcsize(src))))
+    else:
+        raw = _struct.pack(src, value.value)
+    result = _struct.unpack(dst, raw)[0]
+    if isinstance(result, float) and _math.isnan(result):
+        return None  # codegen prints every NaN as the canonical one
+    return getattr(_T, dtype)(result)
+
+
+def reinterpret(value, *args, **kwargs):
+    """Bit-cast ``value`` to ``ty``, also when ``value`` is a constant.
+
+    CUDA codegen prints the native op as ``*(T *)(&(value))``. Most operands
+    are bound to a named temporary first, but a plain int or float constant is
+    printed in place, and ``&(-65536)`` is not an lvalue, so nvcc rejects it.
+    A constant of an 8- to 64-bit int or float dtype therefore folds to the
+    target constant here, or goes through a local temporary when the result is
+    a NaN, whose payload a printed constant would lose. Other operand and
+    target dtypes (handles, bfloat16, ...) keep the native op.
+    """
+    call = _T.reinterpret(value, *args, **kwargs)
+    operand = call.args[0]
+    if not isinstance(operand, _IntImm | _FloatImm):
+        return call
+    if str(operand.ty) not in _BITCAST_FORMATS or str(call.ty) not in _BITCAST_FORMATS:
+        return call  # handles and narrow floats have their own codegen
+    folded = _fold_bitcast(operand, str(call.ty))
+    if folded is not None:
+        return folded
+    if _current_session(required=False) is None:
+        return call  # host code: the LLVM host codegen takes constants as they are
+    temporary = local_scalar(str(operand.ty), init=operand)
+    return _T.reinterpret(temporary, *args, **kwargs)
 
 
 # ---------------------------------------------------------------------------

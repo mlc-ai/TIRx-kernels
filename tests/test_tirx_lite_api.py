@@ -458,6 +458,36 @@ def test_instruction_proxy_is_transparent_to_introspection():
         assert not hasattr(chain, "__dict__")
 
 
+def test_reinterpret_never_takes_the_address_of_a_constant():
+    # CUDA codegen prints reinterpret as *(T *)(&(x)); a constant x is no lvalue.
+    folded = []
+
+    @txl.kernel()
+    def probe(out: txl.Tensor((txl.int64(),), "uint32")):
+        txl.device_entry(launch=txl.cuda.LaunchConfig(grid=1, block=32))
+        folded.extend(
+            [
+                txl.reinterpret(txl.int32(-65536), ty="uint32"),
+                txl.reinterpret(-1, ty="uint32"),
+                txl.reinterpret(txl.float32(1.5), ty="uint32"),
+                txl.reinterpret(txl.uint32(0x3F800000), ty="float32"),
+            ]
+        )
+        nan = txl.reinterpret(txl.int32(-65536), ty="float32")  # no exact constant
+        for i, value in enumerate([*folded, nan, txl.reinterpret(txl.thread_id(), ty="uint32")]):
+            txl.ptx.st.global_.b32(out.ptr_to([i]), txl.cast(value, "uint32"))
+
+    assert [(str(v.ty), v.value) for v in folded] == [
+        ("uint32", 0xFFFF0000),
+        ("uint32", 0xFFFFFFFF),
+        ("uint32", 0x3FC00000),
+        ("float32", 1.0),
+    ]
+    reinterprets = _calls_named(probe.func, "tirx.reinterpret")
+    assert len(reinterprets) == 2
+    assert not any(isinstance(c.args[0], ir.IntImm | ir.FloatImm) for c in reinterprets)
+
+
 def test_capital_cast_is_rejected_for_value_first_cast():
     with pytest.raises(AttributeError, match=r"txl\.cast\(value"):
         txl.Cast
