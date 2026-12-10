@@ -430,6 +430,34 @@ def test_retired_binding_forms_are_rejected_with_guidance():
         txl.evaluate
 
 
+def test_instruction_proxy_is_transparent_to_introspection():
+    import inspect
+
+    from tvm_tirx.script import tirx as T
+
+    # A generated op builder: introspection reaches the native callable itself.
+    builder = txl.ptx.mbarrier_arrive
+    assert inspect.unwrap(builder) is inspect.unwrap(T.ptx.mbarrier_arrive)
+    assert inspect.getsource(builder) == inspect.getsource(T.ptx.mbarrier_arrive)
+    assert inspect.signature(builder) == inspect.signature(T.ptx.mbarrier_arrive)
+    assert inspect.getdoc(builder) == inspect.getdoc(T.ptx.mbarrier_arrive)
+    assert builder.__name__ == "mbarrier_arrive"
+    assert "def addr(self, ptr, byte_offset)" in inspect.getsource(txl.ptx.addr)
+
+    # A table-driven chain, by attribute and by index: the native chain's view.
+    for chain, native in (
+        (txl.ptx.st.global_.f32, T.ptx.st.global_.f32),
+        (txl.ptx["mov"], T.ptx["mov"]),
+    ):
+        assert repr(inspect.unwrap(chain)) == repr(native)
+        assert inspect.signature(chain) == inspect.signature(native)
+        assert inspect.getdoc(chain) == inspect.getdoc(native)
+        # Still the lite policy wrapper for kernel code.
+        assert repr(chain) == f"<txl instruction-policy {native!r}>"
+        assert type(chain) is type(txl.ptx.st)
+        assert not hasattr(chain, "__dict__")
+
+
 def test_capital_cast_is_rejected_for_value_first_cast():
     with pytest.raises(AttributeError, match=r"txl\.cast\(value"):
         txl.Cast
