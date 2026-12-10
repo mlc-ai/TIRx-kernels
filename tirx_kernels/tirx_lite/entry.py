@@ -77,6 +77,21 @@ def current(required: bool = True) -> Session | None:
     return session
 
 
+def require_device_region(what: str) -> None:
+    """Reject device-only storage traced as host code of a ``@txl.kernel`` body.
+
+    Statements before ``txl.device_entry`` (or after a ``with`` entry closes)
+    are host code. Register or shared scratch there is not device storage: a
+    local tensor lowers to a CUDA workspace allocation that the host then
+    writes through, which crashes at run time instead of failing to compile.
+    """
+    if getattr(_TLS, "trace", None) is not None and getattr(_TLS, "session", None) is None:
+        raise RuntimeError(
+            f"{what} outside txl.device_entry is host code: create register and shared "
+            "scratch after txl.device_entry(...), inside the device region"
+        )
+
+
 class Session:
     """Trace-time state of one ``@txl.kernel`` body.
 

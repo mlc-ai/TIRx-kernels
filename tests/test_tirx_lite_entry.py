@@ -102,6 +102,29 @@ def test_host_preparation_and_tail_remain_outside_device_region():
     assert len(host.params) > 0
 
 
+@pytest.mark.parametrize(
+    "scratch",
+    [
+        lambda: txl.local_scalar("uint32", init=txl.uint32(0xFFFF0000)),
+        lambda: txl.alloc_local((1,), "float32"),
+        lambda: txl.alloc_tensor((8,), "uint8", scope="shared"),
+    ],
+)
+@pytest.mark.parametrize("where", ["before", "tail"])
+def test_device_scratch_is_rejected_in_host_code(scratch, where):
+    # Host scratch would lower to a CUDA workspace that the host then writes.
+    with pytest.raises(RuntimeError, match="outside txl.device_entry is host code"):
+
+        @txl.kernel()
+        def probe(out: txl.Tensor((txl.int64(),), "float32")):
+            if where == "before":
+                scratch()
+            with txl.device_entry(launch=txl.cuda.LaunchConfig(grid=1, block=32)):
+                txl.ptx.st.global_.f32(out.ptr_to([0]), txl.float32(1))
+            if where == "tail":
+                scratch()
+
+
 @pytest.mark.parametrize("device_uses_n", [False, True])
 def test_launch_only_values_stay_on_host(device_uses_n):
     @txl.kernel()
