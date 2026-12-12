@@ -266,7 +266,7 @@ def header_of(text: str) -> str:
 
 
 # MegaVerify's examples: a file in examples/<name>/ derives from the original that
-# examples/<name>/plan.md names (its provenance ``source``) and carries that file's terms.
+# examples/records/<name>/plan.md names (its provenance ``source``) and carries that file's terms.
 MEGAVERIFY_EXAMPLES = "tests/megaverify/examples/"
 
 
@@ -275,7 +275,9 @@ def terms_path(rel: str) -> str:
     parts = rel[len(MEGAVERIFY_EXAMPLES) :].split("/")
     if not rel.startswith(MEGAVERIFY_EXAMPLES) or len(parts) < 2 or rel.endswith("__init__.py"):
         return rel
-    plan = REPO / MEGAVERIFY_EXAMPLES / parts[0] / "plan.md"
+    if parts[0] == "records":
+        return rel
+    plan = REPO / MEGAVERIFY_EXAMPLES / "records" / parts[0] / "plan.md"
     match = re.search(r'^source = "(tirx_kernels/[^" ]+)"', plan.read_text(), re.M)
     return match.group(1) if match else rel
 

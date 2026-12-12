@@ -29,8 +29,14 @@ def _local(name, order, labels, gpu, timeout):
     out = []
     for ours in order:
         command = [sys.executable, "-m", "mvtools.bench", name, "ours" if ours else "original", *labels]
-        done = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=timeout,
-                              env={**os.environ, "CUDA_VISIBLE_DEVICES": gpu})
+        done = subprocess.run(
+            command,
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env={**os.environ, "CUDA_VISIBLE_DEVICES": gpu},
+        )
         out.append((_rows(done.stdout), done.stderr[-2000:] if done.returncode else None))
     return out
 
@@ -85,8 +91,11 @@ def cmd_bench(names, args, log):
         save(name, "bench", rows=out, rounds=args.rounds, error="; ".join(errors) or None, where=where)
         timed = [r for r in out if "ratio" in r]
         mean = statistics.geometric_mean([r["ratio"] for r in timed]) if timed else None
-        log(f"bench {name} ({where}): {len(timed)}/{len(out)} timed"
-            + (f", geometric mean {mean:.3f}" if mean else "") + (f"; {errors[0][-300:]}" if errors else ""))
+        log(
+            f"bench {name} ({where}): {len(timed)}/{len(out)} timed"
+            + (f", geometric mean {mean:.3f}" if mean else "")
+            + (f"; {errors[0][-300:]}" if errors else "")
+        )
     if args.kcoral:
         tmp.cleanup()
     return 0
