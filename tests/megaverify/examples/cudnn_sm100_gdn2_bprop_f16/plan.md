@@ -314,8 +314,7 @@ first row).
 - `gpu_only`: the `CONFIGS` that, with the frontiers, pressure and benchmark rows, take every value of every
   parameter and every pair of values of the state options, L2 norm, gate, beta, scheduler and order options
   (`covering`): `tail` (was none).
-- Upstream: `dynamic_state_one_cta` and the new `sort_64_rows` shape were not run upstream (`upstream_not_run`); the
-  verdicts of the removed frontiers stay in report.md.
+- Upstream: `dynamic_state_one_cta` and the new `sort_64_rows` shape were not run upstream (`upstream_not_run`).
 - Controls 224 -> 38. Added `sched_no_done_wait` (S6), `no_tmem_done_wait` (S3), `empty_row_dstate0_short` (S2).
   Removed by class: the link controls but 10 (above): takes of a TMA-filled stage `k/gate/beta/do/v/w/state_ready`
   (`no_take_q_ready`); of a commit-freed stage `a_done`, `t_inv_done`, `da_done`, `dm_done`, `do_mma_done`,

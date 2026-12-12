@@ -5,7 +5,7 @@
 is here.
 
 An example (``examples/<name>/``) subclasses ``Example`` and binds ``EXAMPLE = <subclass>()``; every tool reads
-that object: ``python -m mvtools.example <name> <command>`` (checks, GPU, timing, report), and
+that object: ``python -m mvtools.example <command> <name>`` (check, faults, gpu, report, ...), and
 mvtools/gpu_worker.py and source.py through ``gpu_target``.
 
     class FlashAttention4(Example):
@@ -362,10 +362,10 @@ def original_source(name):
 
 
 def file_hashes(name, program=None):
-    """The files a result of example ``name`` depends on (``program``: the file that replaces program.py)."""
+    """The files a result of example ``name`` depends on (``program``: the file that replaces program.py). plan.md is
+    not one of them: what it decides, the original's file, is hashed itself."""
     root = Path(__file__).parent / name
-    files = {path.name: path for path in (root / "program.py", root / "frontier.py", root / "plan.md")
-             if path.exists()}
+    files = {path.name: path for path in (root / "program.py", root / "frontier.py") if path.exists()}
     files["original.py"] = original_source(name)
     if program is not None:
         files["program.py"] = Path(program)

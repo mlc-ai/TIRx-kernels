@@ -87,7 +87,7 @@ _SMALL_CASES += (
 # The original's own range-guard configurations (CONFIGS) on setup's grids: init_mega_t4097 (138 CTAs for the
 # megakernels: min(148, 8 streams + 130 items)), and init_fused_t4096's per-CTA pattern (one 8-head chain per CTA,
 # min(SMs, 8 chains)) at 2048 tokens (32 chunks per chain), within the checker's 300 s (4096 tokens: 396 s). Its benchmark shapes (8192-32768 tokens on 148 CTAs) are timed on the GPU; on the checker one of them
-# (packed_1024x8_h96, native fused) ran more than two hours and 470 GB without finishing (report.md).
+# (packed_1024x8_h96, native fused) ran more than two hours and 470 GB without finishing.
 _LARGE_CASES = (
     fused("large_nfused_t2048", h=8, lengths=(2048,), ctas=8),
     mega("large_nmega_t4097", hq=2, hv=4, lengths=(4097,), ctas=138),

@@ -19,7 +19,7 @@ utils_runtime_sha256 = "ceb982e07a10f18b6cccd6234760c424c116451de7267dc5e6e61396
 utils_specialize_sha256 = "5f3586032314c6c8a3667b250267c7b36bff821a8328542607a9d0960d6d14b0"
 ```
 
-The legacy port (`legacy_examples/allgather_gemm`, removed in #32) ports the same kernel with the old marker API;
+An earlier port of the same kernel used the old marker API;
 its decomposition and its defect are translated here. The GEMM's structure is that of `examples/gemm` (the same
 2-CTA FP16 kernel family): its links and tasks are the precedent.
 

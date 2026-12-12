@@ -310,7 +310,7 @@ tickets after the first row).
   value of every parameter and every pair of values of the dtypes, `cu_dtype`, the state options, gate modes, beta,
   strong decay, scheduler, order and split options (`covering`): `basic_bf16_full`, `tail_zero`, `raw_gate`,
   `nondefault_scale`, `multi_tile`, `strong_decay_ragged`, `int64_cu` (was none).
-- Upstream verdicts recorded on `basic_bf16_full`, `tail_zero` and `dynamic_uneven` (report.md) are no longer
+- `basic_bf16_full`, `tail_zero` and `dynamic_uneven`, where upstream verdicts were recorded, are no longer
   frontiers; `ring_wrap_one_cta` keeps its expected verdicts at one head (the same Q-stage race and `STATE_DOT_DONE`
   generation across its two rows).
 - Controls 176 -> 36. Added `seed_dstate_inp_fence` (the seed's site of `dstate_inp_ready_fence`, S5),

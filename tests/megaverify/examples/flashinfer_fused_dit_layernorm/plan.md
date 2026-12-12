@@ -115,9 +115,7 @@ moment reads and returning them to launch leaves an empty `if/else` shell after 
 operation and emits no device instruction. Structural cases declare this metadata-only control difference, and
 quantized cases additionally declare the elected-writer repair.
 
-This kernel has no PDL path, so the user's `enable_pdl=False` acceptance restriction is not applicable. CUDA is
-unavailable locally; numerical GPU comparison remains pending. Per the user's instruction, the confirmed
-duplicate-writer defect is not copied to the separate `verifier-bug-cases` branch.
+This kernel has no PDL path.
 
 The source grid is `runtime_num_rows`. For cost only, `frontier.py` binds it to the equal static `num_rows`
 required by NumSim's non-analysis floor. Checker and GPU kernels retain the dynamic source grid.

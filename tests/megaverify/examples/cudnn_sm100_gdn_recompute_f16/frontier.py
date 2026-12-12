@@ -183,7 +183,7 @@ for _link, _where in (("kq_ready", (_F1,)), ("kq_done", (_F1,)), ("v_done", (_F1
 
 
 def _upstream(case):
-    """Upstream verdicts (report.md; each launch alone: the prologue, clean on both, then the main kernel on the
+    """Upstream verdicts (each launch alone: the prologue, clean on both, then the main kernel on the
     prologue's work rows and host-encoded per-sequence descriptors). On the original Racecheck reports the checkpoint
     store through an unacquired descriptor (change 10) or, without checkpoints, the V-stage proxy race (change 4),
     Synccheck the `STATE_SCALE_DONE` arrives (change 6); on the erased program Racecheck asks for review of TMEM reuse

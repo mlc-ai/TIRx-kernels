@@ -2,15 +2,15 @@
 
 ## Pinned original
 
-The pinned tirx-kernels release has no tirx-lite source of this kernel, so `original.py` is the accepted
-`examples/moe_fp8/original.py` (commit `afb2675`, SHA-256 `1a7a8763…`) translated to the current tirx-lite API.
-Its collection header names the upstream module. The hash below is the hash of the translated file.
+`original.py` is `tirx_kernels/agent_evolved/moe_fp8_blockscale_dsv3.py` of TIRx-kernels `d11cb9e`, named in its
+header (this repository's main no longer has it), translated to the current tirx-lite API. The hash below is the
+hash of the translated file.
 
 ```toml
 [provenance]
-repository = "https://github.com/mlc-ai/MegaVerify_examples"
-commit = "afb2675aebee1fb9ae49227e2f90daffa8f6f3df"
-source = "examples/moe_fp8/original.py (translated to tirx-lite device_entry/Tensor API)"
+repository = "https://github.com/mlc-ai/TIRx-kernels"
+commit = "d11cb9e8657eaa8ae641e2d4f2819668bf7f6639"
+source = "tirx_kernels/agent_evolved/moe_fp8_blockscale_dsv3.py (translated to tirx-lite device_entry/Tensor API)"
 sha256 = "6028b5b9d43c96da31f31806795d54ec735a3de2c17143a1b6b03c054189ae8d"
 ```
 
@@ -26,7 +26,7 @@ The CUDA instruction stream is the same as the old original's, apart from the na
 
 ## Decomposition
 
-The decomposition is the accepted one in `examples/moe_fp8/plan.md`, unchanged. The API changes are:
+The decomposition is the one from before the API change, unchanged. The API changes are:
 
 - `tile` became `task` and `boundary` became `link`;
 - the link contracts moved to `mk.contracts`;

@@ -211,7 +211,7 @@ for _link, _where in (("kq_ready", (_F1,)), ("kq_done", (_F1,)), ("v_done", (_F1
 
 
 def _upstream(case):
-    """Upstream verdicts (report.md; each launch alone: the prologue, then the main kernel on the prologue's work rows
+    """Upstream verdicts (each launch alone: the prologue, then the main kernel on the prologue's work rows
     and host-encoded per-sequence descriptors). On the original Racecheck reports the checkpoint staging race (defect
     9) or the V-stage proxy race (defect 4), Synccheck the `STATE_SCALE_DONE` arrives (change 6); on the erased
     program Racecheck asks for review of TMEM reuse after `tcgen05.ld` (register dependency), Synccheck is clean. The

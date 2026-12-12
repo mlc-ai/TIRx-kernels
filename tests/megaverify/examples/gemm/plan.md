@@ -119,7 +119,6 @@ python -m mvtools.example check gemm; python -m mvtools.example faults gemm
 5. Inject the inherited CLC, TMEM, teardown, and CTA-lifetime faults and require
    the expected MK diagnostics.
 6. Compare generated CUDA/SASS for representative overlap/no-overlap cases.
-7. Run the correctness and paired performance selections on KCoral port 8901,
-   then summarize stable evidence in `report.md`.
+7. Run the correctness and paired performance selections on the GPU.
 
-The KCoral adapter is the frontier's `EXAMPLE` (`tests/examples/test_examples.py`).
+The GPU adapter is the frontier's `EXAMPLE`.

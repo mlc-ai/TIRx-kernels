@@ -576,7 +576,7 @@ def get_kernel(
                             # The last emission: the indices and the scratch go to the remap's barrier.
                             mk.give(cta_join, row_idx, at=(0,), owns=owned)
                         else:
-                            # Not in the source (report.md): the next row's staging rewrites s_ordered, which
+                            # Not in the source: the next row's staging rewrites s_ordered, which
                             # slower threads may still read here.
                             bar_sync()
                             mk.give(launcher, item, owns=owned)

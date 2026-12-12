@@ -92,8 +92,7 @@ whenever the specialization can wrap the shared ring (PTX 8.6: a proxy fence on 
 the generic reads and the async write). The old port put it before every cast-full arrival, in each cast warp's
 loop, which cost 9-11% on KCoral; once per reused slot in the single loader thread costs nothing measurable.
 Arithmetic and data movement stay unchanged. Structural cases that wrap declare the repair. Racecheck must reject the original and accept the
-erased repaired port, and a control removing the fence must make MK reject the wrap frontier. Per user instruction,
-this migration does not write the separate `verifier-bug-cases` branch.
+erased repaired port, and a control removing the fence must make MK reject the wrap frontier.
 
 ## Programmatic dependent launch
 

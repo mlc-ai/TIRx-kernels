@@ -414,8 +414,8 @@ class CudnnSm100MoeBlockscaledGroupedGemmDgluDbias(Example):
     def gpu_same(self, got, want):
         """D, D_col, the scale factors and amax byte for byte (amax is a maximum: order-free). dprob and dbias are
         sums of global reductions from several CTAs, in hardware order: with at most two contributions per element
-        (0 + a + b) the sum is exact and compared byte for byte; with more, the original against itself differs too
-        (report.md), and they agree within the original's own tolerance."""
+        (0 + a + b) the sum is exact and compared byte for byte; with more, the original against itself differs too,
+        and they agree within the original's own tolerance."""
         import torch
 
         from mvtools import compare

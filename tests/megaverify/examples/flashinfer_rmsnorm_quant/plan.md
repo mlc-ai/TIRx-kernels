@@ -53,8 +53,6 @@ The source computation unrolls at most 32 vector blocks per thread. Permission f
 therefore have essentially the same traced size; the remaining large IR is already present in the pinned
 source's bounded 32-block arithmetic, not an H-sized port expansion.
 
-CUDA is unavailable locally, so numerical GPU comparison remains pending.
-
 ## Frontiers
 
 Each CTA (or cluster) owns `rows` rows once; the `sums` mbarrier is one-shot. Vector width, threads per row,

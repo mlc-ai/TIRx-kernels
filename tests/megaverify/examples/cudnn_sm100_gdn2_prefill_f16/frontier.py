@@ -177,7 +177,7 @@ _FAULTS["no_give_q_ready"] = _without('mk.give(links[name + "_ready"], ', (_F1,)
 
 
 def _upstream(case, run=True):
-    """Upstream verdicts (report.md; each launch alone: the prologue, then the main kernel on the prologue's work rows
+    """Upstream verdicts (each launch alone: the prologue, then the main kernel on the prologue's work rows
     and host-encoded per-sequence descriptors). On the original Racecheck reports a proxy race, the V stage's (CG1's
     ldmatrix, the next TMA load; change 3) or K_DECAY's (the K-state GEMM's read, CG0's rewrite; change 2); Synccheck
     is clean. The marker-erased program is clean on both, as are the prologues. Rows of one chunk on their own CTAs

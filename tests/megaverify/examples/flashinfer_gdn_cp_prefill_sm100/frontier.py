@@ -196,7 +196,7 @@ _SMALL = tuple(
 
 
 def _upstream(case):
-    """Upstream verdicts (report.md), each launch alone on the chain's inputs, the worst over the four launches.
+    """Upstream verdicts, each launch alone on the chain's inputs, the worst over the four launches.
     Racecheck asks for review of TMEM reuse after tcgen05.ld (register dependency) in M/N and prefill, on the
     original and on the erased program alike; on the original it reports the proxy races of change 4 once the rings
     wrap, and the UTC fixup's N tile (change 2) and Tensor Memory accessed after warp 0's deallocation (change 3),

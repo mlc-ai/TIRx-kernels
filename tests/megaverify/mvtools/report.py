@@ -11,8 +11,13 @@ from mvtools import RESULTS, ROOT, hashes, latest
 MODES = ("check", "faults", "gpu", "cost")
 
 
+def _same_files(files, current):
+    """Whether evidence recorded with ``files`` holds for the ``current`` hashes (files no longer hashed ignored)."""
+    return all((files or {}).get(key) == value for key, value in current.items())
+
+
 def _stale(name, evidence):
-    return evidence is not None and evidence.get("files") != hashes(name)
+    return evidence is not None and not _same_files(evidence.get("files"), hashes(name))
 
 
 def _first(cells):
@@ -49,7 +54,7 @@ def latest_gpu(name):
     files = sorted((RESULTS / name).glob("gpu-*.json"))
     current = hashes(name)
     runs = [json.loads(f.read_text()) for f in files]
-    runs = [r for r in runs if r.get("files") == current and not r.get("variant")]
+    runs = [r for r in runs if _same_files(r.get("files"), current) and not r.get("variant")]
     if not runs:
         return latest(name, "gpu")
     rows = {}

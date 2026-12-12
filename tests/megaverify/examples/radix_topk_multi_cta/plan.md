@@ -25,7 +25,7 @@ only the API:
 ## Equivalence with the accepted port
 
 For the three checker frontiers, the CUDA lines that differ between the original and the port are the same
-under the old and the new toolchain, after normalizing variable names (`report.md`).
+under the old and the new toolchain, after normalizing variable names.
 
 ## Frontiers
 

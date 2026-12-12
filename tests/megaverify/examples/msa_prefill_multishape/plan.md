@@ -44,7 +44,7 @@ The program keeps every factory body and imports the constants. Environment swit
 - Rings released by `tcgen05.commit` and refilled by TMA or generic stores are links (`completion="tcgen05"` gives,
   target gives for the copies): `msa_decode_multishape`, `cudnn_sm100_bsa_forward_blk128`. MK carries the MMA's
   completion across a commit only through a give that names the memory (`msa_sparse_atten_fwd` plan.md).
-- Ring ids are their stages (`cudnn_sm100_moe_grouped_gemm_dglu_dbias`, porting.md §4 deepgemm 1d1d).
+- Ring ids are their stages (`cudnn_sm100_moe_grouped_gemm_dglu_dbias`, `deepgemm_sm100_fp8_fp4_gemm_1d1d`).
 - The source's arming arrive before its copies: the arming give owns nothing, each issuing lane's copies are a
   target give without `tx` after them (`msa_sparse_atten_fwd` gather4, `cudnn_sm100_bsa_forward_blk128` change 1).
 - TMEM fences after the waits and before the arrives of cross-warp Tensor Memory handoffs (PTX 9.3

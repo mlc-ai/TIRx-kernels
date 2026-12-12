@@ -80,7 +80,7 @@ _SMALL = covering(tuple(_sized(c) for c in original.CONFIGS), pairs=_SYNC_PARAMS
 )
 
 
-# Upstream verdicts (report.md; each launch alone, .scratch/upstream.py): the prologue is clean on both; on the
+# Upstream verdicts (each launch alone): the prologue is clean on both; on the
 # original's main kernel Racecheck stops at the Q-stage proxy race (change 4) and Synccheck at the STATE_DOT_DONE
 # generation (change 13); on the erased program Racecheck asks for review of TMEM reuse after tcgen05.ld and
 # Synccheck is clean.
@@ -90,7 +90,7 @@ _UPSTREAM_RUN = {"state_io", "ring_wrap_one_cta", "split_dstate_dynamic"}
 def _upstream(case):
     if case["label"] not in _UPSTREAM_RUN:
         return {**case, "upstream_not_run": "each upstream checker takes tens of minutes per launch here; run on the "
-                                            "frontiers named in report.md"}
+                                            "frontiers in _UPSTREAM_RUN"}
     return {**case, "expected_verdicts": {"racecheck": "error", "synccheck": "error",
                                           "racecheck-port": "review", "synccheck-port": "clean"}}
 

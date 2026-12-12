@@ -76,7 +76,7 @@ _COST_CASES = tuple(
 _PERSISTENT = {"synccheck": "incomplete", "synccheck-port": "incomplete"}
 _MAYBE_INCOMPLETE = {"synccheck": ("clean", "incomplete"), "synccheck-port": ("clean", "incomplete")}
 # The original's non-deterministic collection ends without a CTA barrier: a CTA's next row stages over s_ordered
-# while slower threads still read it (report.md). Every frontier with a second main-path row on a CTA shows it.
+# while slower threads still read it. Every frontier with a second main-path row on a CTA shows it.
 _CROSS_ROW_RACE = {"racecheck": "error"}
 
 _SMALL_CASES = (
@@ -207,7 +207,7 @@ _FAULTS = {
          "                            # The last emission: the indices and the scratch go to the remap's barrier.\n"
          '                            mk.give(cta_join, row_idx, at=(0,), owns=owned)\n'
          '                        else:\n'
-         "                            # Not in the source (report.md): the next row's staging rewrites s_ordered, which\n"
+         "                            # Not in the source: the next row's staging rewrites s_ordered, which\n"
          '                            # slower threads may still read here.\n'
          '                            bar_sync()\n'
          '                            mk.give(launcher, item, owns=owned)\n'
@@ -240,7 +240,7 @@ _FAULTS = {
          "                            # The last emission: the indices and the scratch go to the remap's barrier.\n"
          '                            mk.give(launcher, row_idx, owns=owned)\n'
          '                        else:\n'
-         "                            # Not in the source (report.md): the next row's staging rewrites s_ordered, which\n"
+         "                            # Not in the source: the next row's staging rewrites s_ordered, which\n"
          '                            # slower threads may still read here.\n'
          '                            bar_sync()\n'
          '                            mk.give(launcher, item, owns=owned)\n'

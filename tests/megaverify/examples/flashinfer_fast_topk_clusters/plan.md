@@ -42,7 +42,7 @@ where the cluster wait stands.
 
 ## MK changes
 
-Peer shared-memory lifetime (`docs/cluster-lifetime-plan.md`, PTX 9.3 §2.2.2): a synchronous access to another CTA's
+Peer shared-memory lifetime (PTX 9.3 §2.2.2): a synchronous access to another CTA's
 shared memory must come after a synchronization of that CTA has been observed (its memory exists). A release after the
 access must also be ordered before a synchronization of that CTA (it has not exited). Without the closing cluster
 barrier of the cursor exchange, rank 0 could exit while a peer's atomic is in flight (fault `no_exit_barrier`).

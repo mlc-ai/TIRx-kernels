@@ -12,9 +12,8 @@ source = "tirx_kernels/ported/flashattention/flash_attention4_fp4.py"
 sha256 = "318ed8a613e33e8d0514974e6589099bf231c4e6a33a589a057ef6553d05f5d9"
 ```
 
-The legacy port (`legacy_examples/flash_attention4_fp4`, removed in #32) ports an older release of the same kernel
-with the old marker API. The port starts from this source and follows `examples/flash_attention4` (the BF16 kernel's
-port); the scale-column handoffs follow the legacy port (its plan §4).
+An earlier port of an older release of the same kernel used the old marker API. The port starts from this source and follows `examples/flash_attention4` (the BF16 kernel's
+port); the scale-column handoffs follow the earlier port.
 
 ## Kernel
 

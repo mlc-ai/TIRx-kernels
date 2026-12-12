@@ -154,7 +154,6 @@ Cost: items a CTA (local, 8 to 32), blocks an item (causal, one head), items a c
 
 - Added `cta1_fixed_mha_causal_sm1` (S1, S6): the one-CTA frontiers ran on two SMs, four items a CTA.
 - Real-budget backstop: `pressure_local_bf16_cta1_fixed_mha_lse`, the cheapest benchmark row (local mask) on the device's 148 SMs; every other frontier runs on 1-5 SMs. `sms` is the checker's SM count only: the GPU runs the same launch.
-- The large frontiers' times are from report.md (not rechecked on the current checker; the acceptance re-times them).
 - `gpu_only`: the original's `CONFIGS` that, with the frontiers and the benchmark rows, take every value of every
   parameter and every pair of values of `mask`, `cta_group_size`, `sequence_mode`, `dtype`, `per_head_mask`,
   `return_lse` (`covering`), 5 of the 9 (was none).

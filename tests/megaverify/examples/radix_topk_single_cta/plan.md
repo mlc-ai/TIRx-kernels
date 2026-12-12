@@ -12,7 +12,7 @@ source = "tirx_kernels/ported/flashinfer/topk/radix_topk_single_cta.py"
 sha256 = "0c9a02cb2b7b792aa4d7fbf6720c8c92e0534c00681e87a82b155d92ec161b50"
 ```
 
-Against the source of the accepted port (`examples/radix_topk_single_cta/original.py`), the kernel body is the
+Against the source the port was first written for, the kernel body is the
 same after the API renames; only the kernel declaration (`device_entry`, `Tensor` parameters, no launch tags)
 and the host's `backend_config` plumbing changed.
 

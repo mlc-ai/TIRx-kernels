@@ -69,8 +69,8 @@ inside the tile's epilogue Task, checked by happens-before (one instance: no lin
 waits on `griddepcontrol.wait` before its first global read. The schedule is static: CTA `i` takes tiles `i, i +
 grid, ...` with `grid = min(work tiles, sms)`, `sms` the count `hardware_num_sms` returns (216 offline); the `sms`
 key sets it while the kernel is built (`sms = 1`: every tile on one CTA). No synchronization crosses CTAs. The
-device-budget backstop (docs/development/porting.md, budget knobs) is the two pressure rows at sm_107a's 216 SMs, the budget of
-the device this kernel is built for, not the B200's 148 (agreed with the user).
+device-budget backstop is the two pressure rows at sm_107a's 216 SMs, the budget of
+the device this kernel is built for, not the B200's 148.
 
 | Situation | Frontier(s) | Tier | Control(s) |
 |---|---|---|---|

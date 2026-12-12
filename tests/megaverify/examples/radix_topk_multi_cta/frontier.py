@@ -61,7 +61,7 @@ _SMALL_CASES = (
     # sms 4: two groups; group 0 takes rows 0, 2, 4 (12 generations), group 1 rows 1, 3.
     case("basic_nondet", mode="basic", deterministic=False, rows=5, sms=4),
     # One group: rows 0 and 2 are copied, rows 1 and 3 select. The original's every-CTA short-row copy races on
-    # out_idx (report.md); the port copies from CTA 0.
+    # out_idx; the port copies from CTA 0.
     {**case("ragged_mixed", mode="ragged", rows=4, lengths="mixed", row_starts=True, sms=2),
      "expected_verdicts": {"racecheck": "error"}},
     # Three CTAs a group: row 0 (4000 elements) is a partial chunk on CTA 0 and an empty one on CTAs 1 and 2.
@@ -85,8 +85,8 @@ _CHECKER_CASES = _SMALL_CASES + _LARGE_CASES
 
 def upstream_smem_misaligned(config):
     """The pinned tirx-lite pool places ``s_last`` (uint32) right after an odd-length 16-bit ``s_ordered``
-    without 4-byte alignment, so the original itself faults with a misaligned address on these configs
-    (report.md); the old toolchain aligned it."""
+    without 4-byte alignment, so the original itself faults with a misaligned address on these configs;
+    the old toolchain aligned it."""
     c = original._normalize_config(config)
     plan = original._validate(c["dtype"], c["mode"], c["num_rows"], c["length"], c["k"], c["deterministic"],
                               c["row_starts"] and c["mode"] != "basic")

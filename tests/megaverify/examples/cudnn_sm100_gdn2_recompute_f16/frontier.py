@@ -190,7 +190,7 @@ for _link, _where in (("k_done", (_F1,)), ("decay_done", (_F1,))):
 
 
 def _upstream(case):
-    """Upstream verdicts (report.md; each launch alone: the prologue, clean on both, then the main kernel on the
+    """Upstream verdicts (each launch alone: the prologue, clean on both, then the main kernel on the
     prologue's work rows and host-encoded per-sequence descriptors). On the original Racecheck reports a proxy race:
     the TCGEN warp's K-state GEMM read of K_DECAY and CG0's rewrite (change 2), or CG1's ldmatrix read of a V stage
     and the next TMA load (change 3); Synccheck is clean. The marker-erased program is clean on both."""

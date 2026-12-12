@@ -114,7 +114,7 @@ _PRESSURE = tuple({**_by_label(original.BENCH_CONFIGS, label), "label": "pressur
 
 
 def _upstream(case):
-    """Upstream verdicts on the original (report.md). Where a CTA reuses an accumulator stage, Racecheck asks for
+    """Upstream verdicts on the original. Where a CTA reuses an accumulator stage, Racecheck asks for
     review of the epilogue's tcgen05.ld against the next MMA's write (no tcgen05.wait::ld); Synccheck is clean; both
     are clean on the marker-erased program. With the helper launch the main kernel reads the helper's descriptor
     images: the upstream checkers run one launch."""
@@ -360,7 +360,7 @@ class CudnnSm100MoeGroupedGemmDgluDbias(Example):
     def gpu_same(self, got, want):
         """D byte for byte. dprob and dbias are sums of global reductions from several CTAs, in hardware order: with
         at most two contributions per element (0 + a + b) the sum is exact and compared byte for byte; with more, the
-        original against itself differs too (report.md), and they agree within the original's own tolerance."""
+        original against itself differs too, and they agree within the original's own tolerance."""
         import torch
 
         from mvtools import compare

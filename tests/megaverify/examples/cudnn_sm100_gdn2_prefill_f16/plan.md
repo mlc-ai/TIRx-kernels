@@ -311,4 +311,4 @@ least 2 x stages + 1 uses (`ring_wrap_one_cta`: 40 chunks) and the ticket ring 1
 - **Performance.** The rows without state run 0.9-3.5% slower than the original (with state -0.5-1.4%). Bisected on
   KCoral: every scaffolding marker and change 5 cost nothing (all repairs removed: 0.997); the TMEM fences nothing;
   the cost is the proxy fences of changes 2 (CG0's two: about 2% together, warps 12 and 15: about 0.7%), PTX-required
-  repairs with no other placement after their waits (report.md).
+  repairs with no other placement after their waits.

@@ -25,7 +25,7 @@ def case(label, tokens, num_ctas, seed=0, routing=None):
 
 # Marker erasure is not the source: the accepted port repairs the cluster-scope
 # task-record, scale and accumulator handoffs and the grid-barrier details
-# listed in examples/moe_fp8/report.md.
+# listed in plan.md.
 
 # The port releases with mk's ``fence.release.sync_restrict::shared::cta.cluster`` helper, which upstream NumSim
 # does not parse (its PTX table has no such row): the marker-erased program is incomplete upstream.

@@ -165,7 +165,7 @@ halves meet through `mrg_ctl` across CTAs.
 ## Cost model
 
 For every frontier run MK in full and count-only mode with one and 16 workers and record each term
-(the cost model (docs/development/porting.md §3.6)). The model holds if the rest stays within ±10%, no term's cost per call grows
+(the cost model). The model holds if the rest stays within ±10%, no term's cost per call grows
 with items or blocks (beta ≈ 0), no serial call over a second appears, and fitting two sizes predicts the third
 within the model's 10%. Compare each term's cost per call with the other kernels.
 
@@ -179,5 +179,5 @@ python -m mvtools.example check msa_decode_multishape; python -m mvtools.example
 2. Frontiers clean under MK; record upstream Racecheck/Synccheck on the original.
 3. Controls reported.
 4. GPU: the port matches the original byte for byte and the FP32 reference on the release configuration and two
-   further seeds; paired timing within 1% (`python -m mvtools.example msa_decode_multishape kcoral`).
-5. Cost-model check above; results in `report.md`.
+   further seeds; paired timing within 1% (`python -m mvtools.example gpu msa_decode_multishape`).
+5. Cost-model check above.

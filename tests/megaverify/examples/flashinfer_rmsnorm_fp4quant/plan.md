@@ -79,8 +79,7 @@ The port applies the old accepted minimal repair: each CTA starts at
 source's existing disjoint CTA column slices, removes duplicate work and overlapping stores, and does not add a
 synchronization instruction. Structural cluster cases declare this difference; checker cases record the
 original's Racecheck error and require the erased repaired port to be clean. A control restores the original
-unpartitioned indices and must reproduce the race. Per user instruction, this migration does not write the
-separate `verifier-bug-cases` branch.
+unpartitioned indices and must reproduce the race.
 
 ## Frontiers
 

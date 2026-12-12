@@ -64,7 +64,7 @@ _SMALL = covering(original.CONFIGS, pairs=_SYNC_PARAMS, covered=_CUSTOM,
                   view=lambda c: {k: _params(c)[k] for k in _SYNC_PARAMS}) + _CUSTOM
 
 
-# Upstream verdicts (report.md; each launch alone: the prologue, clean on both, then the main kernel on host-ordered
+# Upstream verdicts (each launch alone: the prologue, clean on both, then the main kernel on host-ordered
 # work rows and host-encoded per-sequence descriptors). On the original Racecheck reports the STATE proxy race (CG0's
 # ld.shared read, the TMA warp's rewrite: change 3), or first, with many empty rows, the DSTATE0_ACC_STORED
 # generation (change 7), which Synccheck reports wherever rows without chunks follow a row with chunks on one CTA.
