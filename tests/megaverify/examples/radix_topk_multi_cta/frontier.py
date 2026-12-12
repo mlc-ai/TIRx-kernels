@@ -193,6 +193,28 @@ _FAULTS = {
         {'basic_nondet': {'verdict': 'error'}}),
     'no_launch_take': Fault(
         'mk.take(launcher, ', '(lambda *_, **__: None)(launcher, ', {'basic_nondet': {'verdict': 'error'}}, None),
+    # ---- the Counter link contracts (TIRx-harness tools/docs/megaverify/impl-contracts.md): one precondition
+    # broken each ----
+    'contract_c_count': Fault(
+        '            return arrival_word, (phase + 1) * ctas_per_group\n',
+        '            return arrival_word, phase + 1\n',
+        {'page_table_det': {'verdict': 'error',
+                            'pattern': r'take of state\[\d+:\d+\] \(W\) from its link: .*have 2 live \w+ shares of '
+                                       r'which 1 are given to it|a give binds generation .* of Counter link \d+ '
+                                       r'handoff \d+ after that handoff released'}}),
+    # Without the marker the reset's store is outside the protocol: C-excl, known from the link's declaration
+    # whichever operation is delivered first.
+    'contract_c_reset_presence': Fault(
+        '                    mk.init(meet, at=arrival_word)\n', '                    pass\n',
+        {'page_table_det': {'verdict': 'error',
+                            'pattern': r'C-reset: Counter word .* counted from its launch value but the launch does '
+                                       r'not end with its reset|accesses a Counter word outside its protocol '
+                                       r'\(C-excl\)'}}),
+    'contract_c_excl': Fault(
+        '                mk.take(launcher, 0, owns=(*scratch, *inputs, *between_rows))\n',
+        '                mk.take(launcher, 0, owns=(*scratch, *inputs, *between_rows))\n'
+        '                st_global_u32(state, arrival_word, txl.uint32(0))\n',
+        {'page_table_det': {'verdict': 'error', 'pattern': r'write of .* in Task "between" .*: no permission covers it'}}),
 }
 
 

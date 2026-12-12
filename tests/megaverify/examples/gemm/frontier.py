@@ -109,7 +109,9 @@ _FAULTS = {
         count=2),
     'no_store_proxy_fence': Fault(
         '                    txl.ptx.fence.proxy.async_.shared__cta()\n', '',
-        {'no_overlap_clc_sms2': 'error'}),
+        {'no_overlap_clc_sms2': 'error',
+         'overlap_clc_sms2': {'verdict': 'error',
+                              'pattern': r'no proxy fence between the generic access .* and this async-proxy access'}}),
     # ---- S4 / S6: the CLC response read before try_cancel completes it; the split cluster barrier ----
     'no_clc_response_wait': Fault(
         'mk.take(clc_full, ', '(lambda *_, **__: None)(clc_full, ',
@@ -144,6 +146,30 @@ _FAULTS = {
         '                            txl.ptx.tcgen05.fence__before_thread_sync()\n',
         '                            pass  # validation fault: removed TMEM release fence\n',
         {'overlap_clc_sms2': {'verdict': 'error'}}), 'W-tcgen'),
+    # ---- the mbarrier link contracts (TIRx-harness tools/docs/megaverify/impl-contracts.md): one precondition
+    # broken each ----
+    'contract_m_init_count': Fault(
+        '        smem_full_bar.init(1)\n', '',
+        {'overlap_clc_sms2': {'verdict': 'error', 'pattern': r'used before mbarrier\.init'}}),
+    'contract_m_init_visibility': Fault(
+        '        txl.ptx.fence.mbarrier_init.release.cluster()\n', '',
+        {'overlap_clc_sms2': {'verdict': 'error', 'pattern': r'before its initialization (was published to it|by warp '
+                                                             r'\d+ is ordered before it) \(M-init\)'}}),
+    'contract_m_first': Fault(
+        ('        for stage in range(PIPE_DEPTH):\n'
+         '            mk.give(smem_empty, stage - PIPE_DEPTH,\n'
+         '                    at=(stage, 1), completion="init",\n'
+         '                    owns=(W(Asmem[stage], ctas=(0, 2)), W(Bsmem[stage], ctas=(0, 2))))\n'),
+        '',
+        {'overlap_clc_sms2': {'verdict': 'error',
+                              'pattern': r'no give arrived on the generation its wait completed \(M-pos/M-first\)'}}),
+    # MK stops first at the consequence: the MMA's TMEM write that the half-completed handoff never handed over.
+    'contract_m_count': Fault(
+        '        tmem_empty_bar.init(2 * 128)\n', '        tmem_empty_bar.init(128)\n',
+        {'overlap_clc_sms2': {'verdict': 'error',
+                              'pattern': r'made 256 arrivals on barrier .* initialized to expect 128'
+                                         r'|joins generation 1 before any wait consumed generation 0'
+                                         r'|tcgen05 operation of tmem.*no permission covers it'}}),
 }
 
 
