@@ -55,7 +55,7 @@ _PRESSURE_CASES = tuple(
     for config in original.BENCH_CONFIGS
     if config["label"] in ("b64_h64_d128_s128_t4_r8", "b64_h64_d64_s128_t6_r8_statef32_official")
 ) + (
-    # The checker performance standard from PR #15 (examples/perf_standard.py): 8192 CTAs.
+    # The checker performance standard (examples/perf_standard.py): 8192 CTAs.
     case("pressure_b64_h64_d64_s128_t4", batch=64, nheads=64, dim=64, dstate=128, tokens=4, heads_per_group=8,
          _ctas_per_head=2),
 )

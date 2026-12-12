@@ -2,8 +2,8 @@
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
 """The checker performance standard: MK's cost at real scale, on the 8 frontiers that timed out under the compiled
-checker before the interpreter (PR #15). They are pressure frontiers, whose limit is max(300 s, 5 times the NumSim
-floor) (docs/development/porting.md). Compare two checker builds on them with ``python -m examples.perf_standard_run``."""
+checker before the interpreter. They are pressure frontiers, whose limit is max(300 s, 5 times the NumSim
+floor). Compare two checker builds on them with ``python -m examples.perf_standard_run``."""
 
 FRONTIERS = (
     ("cudnn_sm100_bsa_forward_combine_blk64", "pressure_h8_sq2048_s8"),

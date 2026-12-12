@@ -102,7 +102,7 @@ _PRESSURE_CASES = tuple(
     for config in original.BENCH_CONFIGS
     if config["label"] in ("bench_g4_m512_n4096_k7168", "bench_g9_m910_n4096_k7168")
 ) + tuple(
-    # The checker performance standard from PR #15 (examples/perf_standard.py).
+    # The checker performance standard (examples/perf_standard.py).
     {**config, "label": "pressure_" + config["label"],
      "upstream_not_run": "Racecheck and Synccheck exceed 240 GB of memory each at this shape"}
     for config in original.BENCH_CONFIGS

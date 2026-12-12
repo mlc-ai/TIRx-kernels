@@ -7,10 +7,6 @@ links, each with its original code, its check configurations, its fault controls
 MegaVerify checks a kernel on given inputs. If the kernel passes on an input, it has no data race or deadlock in
 any execution order on that input. On these kernels it found 48 bugs in the original code of 50 of them.
 
-<p align="center">
-  <img src="docs/_static/workflow.svg" alt="The MegaVerify workflow: decompose the kernel into tasks and links, check each task and each link, lower to native synchronization" width="860">
-</p>
-
 ## Installation
 
 MegaVerify runs on the CPU; no GPU is needed. It requires Linux, Python 3.12 or 3.13, and a Rust toolchain.
@@ -42,22 +38,15 @@ documentation and the decomposed kernels in `examples/`.
 | Path | Contents |
 |---|---|
 | `examples/<name>/` | One kernel: the decomposed program, its plan (which names the original in `tirx_kernels`), check configurations, fault controls and report |
-| `mvtools/` | The acceptance tools (`python -m mvtools.example`); the examples import MegaVerify as `from tirx_harness import megaverify as mk` |
-| `tests/` | The tests that run the examples and the tools |
-| `docs/` | The results on the 95 kernels and the workflow for adding a kernel |
+| `mvtools/` | The tools that run the examples |
 
-## Documentation
-
-The documentation here covers the results on the 95 kernels and how to add a kernel; MegaVerify's own documentation
-is part of TIRx Harness. Build it and open it in a browser:
+## Running the examples
 
 ```bash
-python -m pip install furo matplotlib myst-parser sphinx
-sphinx-build -b html docs docs/_build/html
-python -m http.server 8000 -d docs/_build/html    # then open http://localhost:8000
+python -m mvtools.example check <name>|all     # every check configuration is clean
+python -m mvtools.example faults <name>|all    # every fault control gives its expected verdict
+python -m mvtools.example gpu <name> --local   # the program against the original on a GPU: results and time
 ```
-
-See [docs/README.md](docs/README.md) for details.
 
 ## License
 

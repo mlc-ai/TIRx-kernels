@@ -5,8 +5,8 @@
 is here.
 
 An example (``examples/<name>/``) subclasses ``Example`` and binds ``EXAMPLE = <subclass>()``; every tool reads
-that object: ``python -m mvtools.example <name> <command>`` (checks, GPU, timing, report), tests/examples/
-test_examples.py, and mvtools/gpu_worker.py and source.py through ``gpu_target``.
+that object: ``python -m mvtools.example <name> <command>`` (checks, GPU, timing, report), and
+mvtools/gpu_worker.py and source.py through ``gpu_target``.
 
     class FlashAttention4(Example):
         original, program = original, program
@@ -214,8 +214,8 @@ class Example:
         return self.kernels(case)
 
     def gpu_test(self, case):
-        """The GPU test of one case: the program agrees with the original (tests/examples/test_examples.py;
-        mvtools/gpu_worker.py before timing); on an ``original_skip`` case the program runs alone."""
+        """The GPU test of one case: the program agrees with the original (mvtools/gpu_worker.py
+        before timing); on an ``original_skip`` case the program runs alone."""
         from mvtools import compare
 
         if case["label"] in self.original_skip:

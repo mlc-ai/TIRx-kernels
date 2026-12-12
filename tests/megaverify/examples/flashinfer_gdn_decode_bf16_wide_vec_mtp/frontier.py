@@ -108,7 +108,7 @@ _PRESSURE_CASES = tuple(
     for config in original.BENCH_CONFIGS
     if config["label"] in ("t8_b256_h2_hv4_tv128", "t8_b128_h2_hv4_tv64", "t8_b32_h2_hv4_tv32")
 ) + tuple(
-    # The checker performance standard from PR #15 (examples/perf_standard.py).
+    # The checker performance standard (examples/perf_standard.py).
     _bench_case(config, "pressure_") for config in original.BENCH_CONFIGS if config["label"] == "t8_b512_h2_hv4_tv128"
 )
 

@@ -15,4 +15,3 @@ targets/*/report.json
 /examples/*/cuda_*.json
 /examples/*/*_audit.json
 /examples/validation_artifacts.json
-docs/_build/
