@@ -559,7 +559,7 @@ def build_kernel(G, M, TOPK, E, HID, INTER, cs=CS, *, backend_config=None):
         weight_free = mk.link(mk.contracts.Mbarrier, empty_bar)
         if not TAGGED:
             # M >= 64: the stores reach other CTAs' reducers through the original completion counter,
-            # which counts across ordered launches (plan.md, untagged route output).
+            # which counts across ordered launches (records/alphamoe_fp8_blockscale_qwen3next/plan.md, untagged route output).
             routes_done = mk.link(mk.contracts.Counter, sync_ctr, poll="relaxed")
             routes_written = mk.permission.collection()
             # Thread 0 hands the acquired route words to every reducer thread at __syncthreads.
@@ -1689,7 +1689,7 @@ def build_kernel(G, M, TOPK, E, HID, INTER, cs=CS, *, backend_config=None):
                                     owns=(weight_stage(sst.stage), weight_stage(sst.stage + 1), source))
                             mk.give(launcher, sst.stage, owns=source)
                         # The source's own arrive on the second stage's barrier, in a Task of its own, and the wait:
-                        # the first take holds both stages, so neither carries bytes (plan.md).
+                        # the first take holds both stages, so neither carries bytes (records/alphamoe_fp8_blockscale_qwen3next/plan.md).
                         with mk.task("persistent_weight_pair_arrive", 0):
                             mk.give(weight_ready, sst.stage + 1, at=(sst.stage + 1,), owns=())
                         with mk.task("persistent_mma_activation", 0):
@@ -1726,7 +1726,7 @@ def build_kernel(G, M, TOPK, E, HID, INTER, cs=CS, *, backend_config=None):
                                     owns=(weight_stage(sst.stage), weight_stage(sst.stage + 1), source))
                             mk.give(launcher, sst.stage, owns=source)
                         # The source's own arrive on the second stage's barrier, in a Task of its own, and the wait:
-                        # the first take holds both stages, so neither carries bytes (plan.md).
+                        # the first take holds both stages, so neither carries bytes (records/alphamoe_fp8_blockscale_qwen3next/plan.md).
                         with mk.task("persistent_weight_pair_arrive", 0):
                             mk.give(weight_ready, sst.stage + 1, at=(sst.stage + 1,), owns=())
                         with mk.task("persistent_mma_activation", 0):
@@ -2063,7 +2063,7 @@ def build_kernel(G, M, TOPK, E, HID, INTER, cs=CS, *, backend_config=None):
                         mk.take(input_free, gst.stage, at=(gst.stage, gst.phase ^ 1), owns=region)
                         # The MMA read the buffer through the async proxy; this fence after the observed
                         # completion orders the gather's generic rewrite, so the Tile returns it after.
-                        # The original fences after the prod_empty wait (plan.md).
+                        # The original fences after the prod_empty wait (records/alphamoe_fp8_blockscale_qwen3next/plan.md).
                         txl.ptx.fence.proxy.async_.shared__cta()
                         mk.give(launcher, 7604, owns=region)
                     txl.assign(input_reclaims, input_reclaims + 1)

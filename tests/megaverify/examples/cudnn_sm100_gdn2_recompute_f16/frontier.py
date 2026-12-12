@@ -97,22 +97,22 @@ def _accepted(fault):
     return dataclasses.replace(fault, expect={f: {"verdict": "clean"} for f in fault.expect})
 
 _FAULTS = {
-    # ---- the repairs and port differences undone (plan.md) ----
-    "seed_state_inp_no_load_wait": _without(f"{_I24}# The state loads completed before STATE goes on (plan.md, change 1).\n"
+    # ---- the repairs and port differences undone (records/cudnn_sm100_gdn2_recompute_f16/plan.md) ----
+    "seed_state_inp_no_load_wait": _without(f"{_I24}# The state loads completed before STATE goes on (records/cudnn_sm100_gdn2_recompute_f16/plan.md, change 1).\n"
                                             f"{_I24}txl.ptx.tcgen05.wait__ld.sync.aligned()\n", (_F6,)),
     "seed_state_inp_no_fence": warned(_without(f"{_I24}txl.ptx.tcgen05.wait__ld.sync.aligned()\n"
                                         f"{_I24}txl.ptx.tcgen05.fence__before_thread_sync()\n"
                                         f'{_I24}mk.give(links["state_inp_ready"]', (_F6,),
                                         new=f"{_I24}txl.ptx.tcgen05.wait__ld.sync.aligned()\n"
                                             f'{_I24}mk.give(links["state_inp_ready"]'), 'W-tcgen'),
-    "state_read_no_fence": warned(_without("                                # The checkpoint's state loads completed (plan.md, change 1).\n"
+    "state_read_no_fence": warned(_without("                                # The checkpoint's state loads completed (records/cudnn_sm100_gdn2_recompute_f16/plan.md, change 1).\n"
                                     "                                txl.ptx.tcgen05.fence__before_thread_sync()\n", (_F2,)), 'W-tcgen'),
-    "y_inp_no_load_wait": _without("                # The K*S loads completed before KSTATE goes back (plan.md, change 1).\n"
+    "y_inp_no_load_wait": _without("                # The K*S loads completed before KSTATE goes back (records/cudnn_sm100_gdn2_recompute_f16/plan.md, change 1).\n"
                                    "                txl.ptx.tcgen05.wait__ld.sync.aligned()\n", (_F1,)),
     "y_inp_no_fence": warned(_without("                txl.ptx.tcgen05.fence__before_thread_sync()\n"
                                '                mk.give(links["y_inp_ready"]', (_F1,),
                                new='                mk.give(links["y_inp_ready"]'), 'W-tcgen'),
-    "final_state_no_load_wait": _without("                            # The final-state loads completed before STATE goes on (plan.md, change 1).\n"
+    "final_state_no_load_wait": _without("                            # The final-state loads completed before STATE goes on (records/cudnn_sm100_gdn2_recompute_f16/plan.md, change 1).\n"
                                          "                            txl.ptx.tcgen05.wait__ld.sync.aligned()\n", (_F1,)),
     # Not a defect: every CG1 tcgen05.ld path already ends in wait::ld and fence::before_thread_sync before later
     # synchronization (PTX 9.7.18.6.3: the fence orders prior tcgen05 operations before any subsequent sync).
@@ -123,10 +123,10 @@ _FAULTS = {
     "restore_take_no_fence": _no_fence("restore_done", (_F1,), "owns=tq(*STATE) + tq(*STATE_INP, when=state_when) + tq(*UP)"),
     "y_inp_take_no_fence": _no_fence("y_inp_ready", (_F1,), "owns=tm(*Y, R) + tm(*KSTATE, when=state_when)"),
     "state_read_take_no_fence": without_after_fence(_PROGRAM, 'owns=tm(*STATE))', {f: "warning" for f in (_F2,)}),
-    "v_no_proxy_fence": _without("                # after Y_INP_READY, off the recurrence (plan.md, change 3).\n"
+    "v_no_proxy_fence": _without("                # after Y_INP_READY, off the recurrence (records/cudnn_sm100_gdn2_recompute_f16/plan.md, change 3).\n"
                                  "                txl.ptx.fence.proxy.async_.shared__cta()\n", (_F1,),
-                                 new="                # after Y_INP_READY, off the recurrence (plan.md, change 3).\n"),
-    "sched_no_warp_sync": _without("                # Every lane read the ticket: joined before the elected lane releases the slot (plan.md, change 4).\n"
+                                 new="                # after Y_INP_READY, off the recurrence (records/cudnn_sm100_gdn2_recompute_f16/plan.md, change 3).\n"),
+    "sched_no_warp_sync": _without("                # Every lane read the ticket: joined before the elected lane releases the slot (records/cudnn_sm100_gdn2_recompute_f16/plan.md, change 4).\n"
                                    "                txl.cuda.warp_sync()\n", (_F3, _F2)),
     "state_update_no_diag_wait": _without(
         '                            mk.take(links["diag_done"], diag_stage, at=(diag_stage, qk_scale.phase), owns=diagonal_written)\n',
@@ -171,7 +171,7 @@ _FAULTS = {
                                             new="owns=(W(final_state[state_block : state_block + 16383]),) + ("),
 }
 # The TMA warp's raw-ring waits and arrives name their link through the array (one site for all five).
-# The links: one take and one give per (situation, mechanism) (plan.md, Frontiers). Takes: a raw stage threads free
+# The links: one take and one give per (situation, mechanism) (records/cudnn_sm100_gdn2_recompute_f16/plan.md, Frontiers). Takes: a raw stage threads free
 # (the TMA warp's one wait site for the five arrays), a TMA-filled raw stage (`k_ready`), a stage threads fill
 # (`decay_ready`), a stage a commit frees (`decay_done`), TMEM a commit fills (`k_state_ready`) or threads hand back
 # (`y_inp_ready`), the checkpoint path's `state_read`, `ckpt_ready`, `ckpt_done`. Gives: the TMA arming (one site for
@@ -316,58 +316,7 @@ class CudnnSm100Gdn2RecomputeF16(Example):
     def checker_options(self, case):
         return {}
 
-    def gpu_inputs(self, case):
-        """The original's inputs; its own two output sets are dropped (each launch allocates fresh outputs, and the
-        16-token checkpoint series of the largest benchmark rows is 16 GiB a set)."""
-        data = original.prepare_data(**_config(case), backend_config=self.backend)
-        del data["tirx"], data["source"]
-        return data
 
-    def gpu_launch(self, case, data):
-        """One side's two launches on ``data``'s inputs: fresh outputs (NaN-filled, as the original's), their
-        TensorMaps, work tables and descriptor workspace, built by the original's own host code."""
-        import torch
-
-        from mvtools import compare
-
-        config = data["config"]
-        out = original._new_outputs(torch, config)
-        maps = original._base_tensor_maps({**data, "side": out}, "side")
-        work = original._prepare_work_tables(torch, config)["tirx"]
-        owner, workspace = original._aligned_i64(
-            torch, original._TENSOR_MAP_BYTES * original._TENSOR_MAP_ARRAYS * len(config["seq_lens"]))
-        io_t = torch.float16 if config["io_dtype"] == "float16" else torch.bfloat16
-        state_t = torch.bfloat16 if config["state_dtype"] == "bfloat16" else torch.float32
-        dummy_i32 = torch.zeros(8, dtype=torch.int32, device="cuda")
-        dummy_io = torch.zeros(1, dtype=io_t, device="cuda")
-        dummy_state = torch.zeros(1, dtype=state_t, device="cuda")
-        dummy_a_log = torch.zeros(config["heads"], dtype=torch.float32, device="cuda")
-        dummy_dt_bias = torch.zeros(config["heads"], original._DK, dtype=torch.float32, device="cuda")
-        checkpoint = out.get("checkpoints", dummy_io)
-        prologue = (
-            *(tensor_map.ptr for tensor_map in maps), workspace, data["cu_seqlens"],
-            *(data[name].view(torch.uint8).reshape(-1) for name in _ARRAYS),
-            checkpoint.view(torch.uint8).reshape(-1),
-            work["staging"].reshape(-1) if work["staging"] is not None else dummy_i32,
-            work["work_count"], work["work_items"].reshape(-1), work["sched_all"], len(config["seq_lens"]),
-            *(data[name].stride(0) * data[name].element_size() for name in _ARRAYS),
-            checkpoint.stride(0) * checkpoint.element_size() if checkpoint.ndim > 1 else 0,
-            int(config["checkpoint_every_n_tokens"]),
-        )
-        main = (
-            workspace, len(config["seq_lens"]), data["k"].reshape(-1), data["v"].reshape(-1),
-            data["gate"].reshape(-1), data["a_log"] if data["a_log"] is not None else dummy_a_log,
-            data["dt_bias"].reshape(-1) if data["dt_bias"] is not None else dummy_dt_bias.reshape(-1),
-            data["beta"].reshape(-1), data["w"].reshape(-1), data["cu_seqlens"],
-            data["initial_state"].reshape(-1) if data["initial_state"] is not None else dummy_state,
-            out.get("final_state", dummy_state).reshape(-1),
-            work["work_items"].reshape(-1), work["work_count"],
-            work["scheduler"] if work["scheduler"] is not None else dummy_i32,
-            int(config["checkpoint_every_n_tokens"]),
-        )
-        return compare.Launch((prologue, main), out,
-                              keep=(maps, owner, work, dummy_i32, dummy_io, dummy_state, dummy_a_log,
-                                    dummy_dt_bias))
 
 
 EXAMPLE = CudnnSm100Gdn2RecomputeF16()

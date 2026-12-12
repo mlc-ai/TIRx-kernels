@@ -10,7 +10,7 @@ import types
 import numpy as np
 import tvm_ffi
 
-from examples.example import META, Defect, Example, covering
+from examples.example import Defect, Example, covering
 from . import program
 from tirx_kernels.msa import msa_decode_multishape as original
 
@@ -132,7 +132,7 @@ class MsaDecodeMultishape(Example):
                                                                                  "upstream_not_run", *_ENTRY_META}})
     bench = _GPU_BENCH_CASES
     FAULTS = _FAULT_CASES
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/msa_decode_multishape/plan.md).
     defects = (
         Defect('MMA warp reads metadata slot but never arrives on union_free', kind='sync', ptx='8.7.1', control='metadata_free_without_mma', upstream='racecheck'),
         Defect('no tcgen05.wait::ld before s_consumed arrive', kind='async', ptx='9.7.18.6.4.5', control='no_score_load_wait'),
@@ -145,7 +145,7 @@ class MsaDecodeMultishape(Example):
                control='merge_poll_all_threads'),
     )
 
-    def kernels(self, config):
+    def kernel(self, config):
         batch, hkv = config["batch_size"], config["num_kv_heads"]
         if "ctas" in config:
             sms = config["ctas"]
@@ -153,10 +153,7 @@ class MsaDecodeMultishape(Example):
             import torch
 
             sms = torch.cuda.get_device_properties(0).multi_processor_count
-        return (
-            program.get_kernel(batch, hkv, sms),
-            original.make_kernel_q16_twotile(batch, 16, 16 * hkv, hkv, 16, sms).func,
-        )
+        return program.get_kernel(batch, hkv, sms)
 
     def checker_inputs(self, config):
         """The frontier's Q, K, V and selections (`_frontier_data`)."""
@@ -191,52 +188,6 @@ class MsaDecodeMultishape(Example):
 
     def checker_options(self, config):
         return {}
-
-    def gpu_inputs(self, config):
-        """The original's inputs; a frontier (checker or pressure case) runs its checker Q, K, V and selections
-        (`_frontier_data`): the selections decide the block steps and idle warps, the values the rescale branch."""
-        import torch
-
-        data = original.prepare_data(**{k: v for k, v in config.items() if k not in META | set(_ENTRY_META)})
-        if config["label"] in {c["label"] for c in self.CHECKER_CASES + self.PRESSURE_CASES}:
-            q, k, v, q2k = _frontier_data(config)
-            for name, bits in (("q", q), ("k", k), ("v", v)):
-                data[name].copy_(torch.from_numpy(bits.view(np.int16)).view(torch.bfloat16))
-            data["q2k_indices"].copy_(torch.from_numpy(q2k))
-        return data
-
-    def gpu_launch(self, config, values):
-        import torch
-
-        from mvtools import compare
-
-        q, k, v = values["q"], values["k"], values["v"]
-        total_q, hq, _ = q.shape
-        total_k, hkv, _ = k.shape
-        batch = config["batch_size"]
-        q_map = original._encode(q, "bfloat16", (64, hq, total_q, 2), (256, hq * 256, 128), (64, 16, 8, 2))
-        kv = ((64, total_k, hkv * 2), (hkv * 256, 128), (64, 128, 2))
-        k_map = original._encode(k, "bfloat16", *kv, l2_promotion=3)
-        v_map = original._encode(v, "bfloat16", *kv, l2_promotion=3)
-        # The CTA count the kernel was built for (kernels()): the frontier's, else this GPU's SMs.
-        sms = config.get("ctas") or torch.cuda.get_device_properties(q.device).multi_processor_count
-        items = batch * hkv
-        ctas = min(sms, items)
-        slots = max(items - (items // ctas) * ctas, 1) * 2
-        out = torch.zeros_like(values["output"])
-        sched = torch.zeros(2, dtype=torch.int32, device=q.device)
-        mrg_o = torch.zeros(slots * 128 * 128, dtype=torch.float32, device=q.device)
-        mrg_ml = torch.zeros(slots * 2 * 128, dtype=torch.float32, device=q.device)
-        mrg_ctl = torch.zeros(slots * 2, dtype=torch.int32, device=q.device)
-        q2k = values["q2k_indices"].contiguous().view(-1)
-        args = (q_map.ptr, k_map.ptr, v_map.ptr, out.view(-1), q2k, values["cu_seqlens_k"], sched, mrg_o, mrg_ml, mrg_ctl,
-                float(values["softmax_scale"]) * original.LOG2E)
-
-        def reset():
-            sched.zero_()
-            mrg_ctl.zero_()
-
-        return compare.Launch(args, {"out": out}, reset=reset, keep=(q_map, k_map, v_map, q2k, values))
 
     def fault_kernel(self, fault, config):
         """Trace one transient source mutant without changing ``program.py``.

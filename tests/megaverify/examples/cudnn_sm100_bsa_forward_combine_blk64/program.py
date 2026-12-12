@@ -31,7 +31,7 @@
 # SPDX-License-Identifier: Apache-2.0 AND MIT AND BSD-3-Clause
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""cuDNN SM100 blk64 split-attention forward combine decomposed into Tasks; see plan.md."""
+"""cuDNN SM100 blk64 split-attention forward combine decomposed into Tasks; see records/cudnn_sm100_bsa_forward_combine_blk64/plan.md."""
 
 import tirx_kernels.tirx_lite as txl
 

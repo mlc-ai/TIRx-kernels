@@ -5,8 +5,9 @@
 is here.
 
 An example (``examples/<name>/``) subclasses ``Example`` and binds ``EXAMPLE = <subclass>()``; every tool reads
-that object: ``python -m mvtools.example <command> <name>`` (check, faults, gpu, report, ...), and
-mvtools/gpu_worker.py and source.py through ``gpu_target``.
+that object: ``python -m mvtools.example <command> <name>`` (check, faults, gpu, report, ...).
+
+``program.py`` is the decomposed kernel; its configurations, inputs and reference are the original's (tirx_kernels).
 
     class FlashAttention4(Example):
         original, program = original, program
@@ -15,12 +16,10 @@ mvtools/gpu_worker.py and source.py through ``gpu_target``.
         pressure = (...)                # benchmark shapes, checked only when named (check --pressure)
         gpu_only = covering(...)        # the original's configurations covering what no frontier takes: GPU only
         cost = (...)                    # each with a "series" and a "size"
-        bench = (...)                   # timed cases (the GPU correctness cases are the checker frontiers)
+        bench = (...)                   # the original's benchmark configurations: GPU only
         faults = {"no_p_fence": Fault(old, new, {"s256_h1": "error"}), ...}
 
         def checker_inputs(self, case): ...
-        def gpu_inputs(self, case): ...
-        def gpu_launch(self, case, data): ...
 
 A case is a dict: its ``label``, the kernel's arguments, and the keys in ``META`` (plus the example's ``meta``),
 which are not arguments.
@@ -167,7 +166,7 @@ def _hashable(value):
 
 
 class Example:
-    original: types.ModuleType
+    original: types.ModuleType      # the tirx_kernels module program.py replaces
     program: types.ModuleType
     backend = {"cuda": {"arch": "sm_100a"}}
     meta = frozenset()              # the example's own case keys that are not kernel arguments
@@ -178,8 +177,7 @@ class Example:
     cost = ()
     bench = ()
     gpu_skip = {}                   # frontier label -> why it cannot run on a GPU (excluded from GPU_CASES)
-    original_skip = {}              # GPU case label -> why the original cannot run it (it hangs, faults or races: its
-                                    # defect): ours runs alone, untimed
+    gpu_known = {}                  # GPU case label -> why run_test fails there for the original too (not counted)
     faults = {}
     defects = ()                    # the original's defects the checker found (Defect)
 
@@ -198,30 +196,30 @@ class Example:
     def checker_options(self, case):
         return {}
 
-    def gpu_inputs(self, case):
-        raise NotImplementedError
+    def gpu_entry(self, case):
+        """The tirx_kernels module whose ``run_test`` and ``run_bench`` ``call`` runs (default: the original)."""
+        return self.original
 
-    def gpu_launch(self, case, data):
-        raise NotImplementedError
+    def call(self, function, case, ours=True, **kwargs):
+        """The original's ``function`` (``run_test``, ``run_bench``) on ``case``: its inputs, reference and timer.
+        With ``ours``, every function the program redefines replaces the original's meanwhile, so that it runs the
+        program's kernel."""
+        import contextlib
+        import inspect
+        from unittest import mock
 
-    def gpu_same(self, got, want):
-        from mvtools import compare
-
-        compare.same_bytes(got, want)
-
-    def gpu_kernels(self, case):
-        """(program, original) of a GPU case (when the GPU build differs from the checker's)."""
-        return self.kernels(case)
+        with contextlib.ExitStack() as stack:
+            for name, value in vars(self.program).items() if ours else ():
+                if (inspect.isfunction(value) and value.__module__ == self.program.__name__
+                        and inspect.isfunction(getattr(self.original, name, None))):
+                    stack.enter_context(mock.patch.object(self.original, name, value))
+            entry = self.gpu_entry(case)
+            return getattr(entry, function)(**self.arguments(case), backend_config=self.backend, **kwargs)
 
     def gpu_test(self, case):
-        """The GPU test of one case: the program agrees with the original (mvtools/gpu_worker.py
-        before timing); on an ``original_skip`` case the program runs alone."""
-        from mvtools import compare
-
-        if case["label"] in self.original_skip:
-            compare.ours_alone(case, self.gpu_kernels, self.gpu_inputs, self.gpu_launch)
-            return
-        compare.same_as_original(case, self.gpu_kernels, self.gpu_inputs, self.gpu_launch, self.gpu_same)
+        """The GPU test of one case (mvtools/gpu.py): the original's ``run_test`` on the program's kernel; it raises
+        unless the kernel agrees with the reference."""
+        self.call("run_test", case)
 
     def arguments(self, case):
         """The kernel's arguments of ``case``."""
@@ -231,9 +229,9 @@ class Example:
         return module.get_kernel(**self.arguments(case), backend_config=self.backend)
 
     # ---- provided ---------------------------------------------------------------------------------------------
-    def kernels(self, case):
-        """(program, original) of ``case``."""
-        return self.get_kernel(self.program, case), self.get_kernel(self.original, case)
+    def kernel(self, case):
+        """The program's kernel of ``case`` (what MK checks)."""
+        return self.get_kernel(self.program, case)
 
     def case(self, label, **changes):
         """A case outside the declared ones: the first small case with ``changes`` (``cost --shape``)."""
@@ -308,8 +306,8 @@ class Example:
 
     @property
     def GPU_CASES(self):
-        """The checker frontiers (the GPU shows the kernel MK checked agrees with the original, case for case), the
-        pressure frontiers, and the original's configurations no frontier takes."""
+        """The checker frontiers (the GPU shows the kernel MK checked agrees with its reference, case for case), the
+        pressure frontiers, and the configurations no frontier takes."""
         cases = self.CHECKER_CASES + self.PRESSURE_CASES + tuple(self.gpu_only)
         return tuple(c for c in cases if c["label"] not in self.gpu_skip)
 
@@ -322,17 +320,6 @@ class Example:
         return tuple({"label": label, "expected": {frontier: v if isinstance(v, dict) else {"verdict": v}
                                                    for frontier, v in f.expect.items()}}
                      for label, f in self.faults.items())
-
-    def gpu_adapter(self):
-        """What mvtools/compare.py, gpu_worker.py and source.py read of an example."""
-        adapter = types.SimpleNamespace(CASES=self.GPU_CASES, BENCH=self.GPU_BENCH_CASES, kernels=self.gpu_kernels,
-                                        inputs=self.gpu_inputs, launch=self.gpu_launch, same=self.gpu_same,
-                                        check=self.gpu_test, original_skip=self.original_skip, example=self)
-        # An example that launches or times its two kernels its own way (mvtools/gpu_worker.py reads these).
-        for name in ("paired_launches", "measure_us", "TIMING_METHOD"):
-            if hasattr(self, name):
-                setattr(adapter, name, getattr(self, name))
-        return adapter
 
 
 def load(name):
@@ -350,28 +337,22 @@ def names():
 
 def original_source(name):
     """The original's source file: examples/<name>/original.py when the example keeps a snapshot, otherwise the
-    module of tirx_kernels its plan.md's provenance names."""
+    module of tirx_kernels its plan names."""
     snapshot = Path(__file__).parent / name / "original.py"
     if snapshot.exists():
         return snapshot
     import tirx_kernels
 
-    plan = (Path(__file__).parent / name / "plan.md").read_text()
-    source = re.search(r'^source = "([^"]+)"', plan, re.M).group(1)
+    plan = (Path(__file__).parent / "records" / name / "plan.md").read_text()
+    source = re.search(r'^source = "([^" ]+)"', plan, re.M).group(1)
     return Path(tirx_kernels.__file__).parent.parent / source
 
 
 def file_hashes(name, program=None):
-    """The files a result of example ``name`` depends on (``program``: the file that replaces program.py). plan.md is
-    not one of them: what it decides, the original's file, is hashed itself."""
+    """The files a result of example ``name`` depends on (``program``: the file that replaces program.py)."""
     root = Path(__file__).parent / name
     files = {path.name: path for path in (root / "program.py", root / "frontier.py") if path.exists()}
     files["original.py"] = original_source(name)
     if program is not None:
         files["program.py"] = Path(program)
     return {key: hashlib.sha256(path.read_bytes()).hexdigest()[:16] for key, path in files.items()}
-
-
-def gpu_target(name):
-    """What the GPU tools (mvtools/gpu_worker.py, source.py) read of example ``name``."""
-    return load(name.removeprefix("examples/")).gpu_adapter()

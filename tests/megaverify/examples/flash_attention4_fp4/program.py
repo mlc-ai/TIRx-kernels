@@ -216,7 +216,7 @@ def make_kernel(
         txl.ptx.fence.mbarrier_init.release.cluster()
         txl.cuda.cta_sync()
 
-        # ---- links and regions (plan.md) -------------------------------------------------------
+        # ---- links and regions (records/flash_attention4_fp4/plan.md) -------------------------------------------------------
         launcher = mk.link()
         q_full = mk.link(mk.contracts.Mbarrier, q_load.full)
         q_empty = mk.link(mk.contracts.Mbarrier, q_load.empty)
@@ -810,7 +810,7 @@ def make_kernel(
                     for kt in range(PV_KT):
                         if kt == PV_SPLIT:
                             mk.take(p_last, stage, at=(stage, p_phase), owns=score_rest(stage))
-                            # Port: the P stores before the PV reads them (plan.md).
+                            # Port: the P stores before the PV reads them (records/flash_attention4_fp4/plan.md).
                             txl.ptx.tcgen05.fence__after_thread_sync()
                         with txl.if_(elected()), txl.then_():
                             issue(kt)
@@ -834,7 +834,7 @@ def make_kernel(
                 sched = make_scheduler("sched_mma")
                 sched.init(txl.cta_id())
                 # One instance a CTA: the score columns, with the scale copies in them, and the P scales stay with
-                # this warp from tile to tile (deepgemm_sm100_fp4_mqa_logits's scale columns; plan.md).
+                # this warp from tile to tile (deepgemm_sm100_fp4_mqa_logits's scale columns; records/flash_attention4_fp4/plan.md).
                 with mk.task("attention_mma", txl.cta_id()):
                     mk.take(launcher, num_tiles * 8 + 3, owns=mma_columns())
                 with txl.while_(sched.valid()):
@@ -847,9 +847,9 @@ def make_kernel(
                         mk.take(q_full, stage, at=(stage, q_phase), owns=q_stage(stage))
                         if stage == 0:
                             mk.take(kv_full, kv.stage, at=(kv.stage, kv.phase), owns=kv_slot(kv.stage))
-                        # The tile's first QK0 takes nothing: SL[1] came back from the launch (plan.md).
+                        # The tile's first QK0 takes nothing: SL[1] came back from the launch (records/flash_attention4_fp4/plan.md).
                         mk.take(scale_free, stage, at=(stage, sfqk_phase), owns=scale_cols(0) if stage == 1 else ())
-                        # Port: moved after the scale-column wait (plan.md).
+                        # Port: moved after the scale-column wait (records/flash_attention4_fp4/plan.md).
                         txl.ptx.tcgen05.fence__after_thread_sync()
                         cp_sfqk(stage, kv.stage)
                         gemm_qk(stage, kv.stage)
@@ -868,7 +868,7 @@ def make_kernel(
                         for stage in range(Q_STAGE):
                             mk.take(p_first, stage, at=(stage, p_phase),
                                     owns=p_part1(stage) + output(stage) + p_scales(stage))
-                            # Port: the P stores and the O rescale before the scale copy and the PV (plan.md).
+                            # Port: the P stores and the O rescale before the scale copy and the PV (records/flash_attention4_fp4/plan.md).
                             txl.ptx.tcgen05.fence__after_thread_sync()
                             cp_sfpv(stage, v_slot)
                             gemm_pv(stage, v_slot, acc, p_phase)
@@ -880,12 +880,12 @@ def make_kernel(
                                 kv.advance()
                                 mk.take(kv_full, kv.stage, at=(kv.stage, kv.phase), owns=kv_slot(kv.stage))  # K_i
                             mk.take(scale_free, stage, at=(stage, sfqk_phase), owns=scale_cols(1 - stage))
-                            # Port: moved after the scale-column wait (plan.md).
+                            # Port: moved after the scale-column wait (records/flash_attention4_fp4/plan.md).
                             txl.ptx.tcgen05.fence__after_thread_sync()
                             cp_sfqk(stage, kv.stage)
                             gemm_qk(stage, kv.stage)
                             with txl.if_(elected()), txl.then_():
-                                # The commit also covers the PV before it: O travels with S (plan.md).
+                                # The commit also covers the PV before it: O travels with S (records/flash_attention4_fp4/plan.md).
                                 mk.give(score_full, stage, at=(stage,),
                                         owns=score(stage) + output(stage) + p_scales(stage), completion="tcgen05")
                         with txl.if_(elected()), txl.then_():
@@ -904,7 +904,7 @@ def make_kernel(
                         mk.take(p_first, stage, at=(stage, p_phase),
                                 owns=p_part1(stage) + output(stage) + p_scales(stage)
                                 + (scale_cols(1) if stage == 1 else ()))
-                        # Port: the P stores and the O rescale before the scale copy and the PV (plan.md).
+                        # Port: the P stores and the O rescale before the scale copy and the PV (records/flash_attention4_fp4/plan.md).
                         txl.ptx.tcgen05.fence__after_thread_sync()
                         cp_sfpv(stage, kv.stage)
                         gemm_pv(stage, kv.stage, acc, p_phase)
@@ -934,7 +934,7 @@ def make_kernel(
                   with mk.task("store_output", tile):
                     for stage in range(EPI_STAGE):
                         mk.take(stage_full, stage, at=(stage, phase), owns=staged_output(stage))
-                        # The O boxes stay with this task: only read waits follow the stores (plan.md).
+                        # The O boxes stay with this task: only read waits follow the stores (records/flash_attention4_fp4/plan.md).
                         mk.take(launcher, tile * 8 + 2 + stage, owns=tuple(
                             W((tmap_o, (64 * half, 64 * half + 64),
                                rows((m_block * 2 + stage) * BLK_M, BLK_M, seq_len_q),
@@ -968,7 +968,7 @@ def make_kernel(
             row_sum = txl.local_scalar("float32")
             with txl.if_(stage == 1), txl.then_():
                 with mk.task("seed_scale_columns", 0):
-                    # The source's first arrival: the first QK0 takes SL[1] from the launch (plan.md).
+                    # The source's first arrival: the first QK0 takes SL[1] from the launch (records/flash_attention4_fp4/plan.md).
                     mk.give(scale_free, 0, at=(0,), owns=())
             s_col = stage * BLK_N  # S[stage] base column (128 * stage)
             p_col = s_col + spec.tmem_s_to_p_offset
@@ -980,9 +980,9 @@ def make_kernel(
                 mk.take(score_full, stage, at=(stage, si_phase),
                         owns=score(stage, warp=warp_in_wg) + (() if first else output(stage, warp=warp_in_wg))
                         + p_scales(stage))
-                # Port: the QK (and PV) commit before the score loads (plan.md).
+                # Port: the QK (and PV) commit before the score loads (records/flash_attention4_fp4/plan.md).
                 txl.ptx.tcgen05.fence__after_thread_sync()
-                # Stage 1's last block hands SL[1] to the tail PV; its scale-reuse arrival carries nothing (plan.md).
+                # Stage 1's last block hands SL[1] to the tail PV; its scale-reuse arrival carries nothing (records/flash_attention4_fp4/plan.md).
                 tail = tvm_tirx.tirx.all(stage == 1, n == 0)
 
                 def if_tail(then, otherwise):
@@ -996,7 +996,7 @@ def make_kernel(
                         tmem(lane_base, s_col + 32 * j),
                     )
                 txl.ptx.tcgen05.wait__ld.sync.aligned()
-                # Port: the score loads before the next scale copy overwrites SL[stage] (plan.md).
+                # Port: the score loads before the next scale copy overwrites SL[stage] (records/flash_attention4_fp4/plan.md).
                 txl.ptx.tcgen05.fence__before_thread_sync()
                 mk.give(scale_free, 1 - stage, at=(1 - stage,),
                         owns=scale_cols(stage, if_tail(0, SL_COLS), warp=warp_in_wg))
@@ -1151,7 +1151,7 @@ def make_kernel(
                         *[p_words[c * P_REP + i] for i in range(P_REP)],
                     )
                 txl.ptx.tcgen05.wait__st.sync.aligned()
-                # Port: the lanes' P stores before the MMA warp reads them (plan.md).
+                # Port: the lanes' P stores before the MMA warp reads them (records/flash_attention4_fp4/plan.md).
                 txl.ptx.tcgen05.fence__before_thread_sync()
                 mk.give(p_first, stage, at=(stage,),
                         owns=p_part1(stage, warp=warp_in_wg) + p_scales(stage)
@@ -1162,7 +1162,7 @@ def make_kernel(
                         *[p_words[c * P_REP + i] for i in range(P_REP)],
                     )
                 txl.ptx.tcgen05.wait__st.sync.aligned()
-                # Port: the lanes' P stores before the MMA warp reads them (plan.md).
+                # Port: the lanes' P stores before the MMA warp reads them (records/flash_attention4_fp4/plan.md).
                 txl.ptx.tcgen05.fence__before_thread_sync()
                 mk.give(p_last, stage, at=(stage,), owns=score_rest(stage, warp=warp_in_wg))
                 mk.take(stats_free, stage, at=(stage, corr_phase), owns=stats_cell(stage))
@@ -1250,7 +1250,7 @@ def make_kernel(
                         )
                         with txl.if_(ballot != txl.uint32(0)), txl.then_():
                             # Port: O's PV, relayed by softmax on the statistics barrier, before these accesses
-                            # (plan.md).
+                            # (records/flash_attention4_fp4/plan.md).
                             txl.ptx.tcgen05.fence__after_thread_sync()
                             o = txl.alloc_local([16], "float32")
                             for t in range(DV // 16):
@@ -1260,7 +1260,7 @@ def make_kernel(
                                     mul_f32x2(o, j, scale)
                                 txl.ptx[TMEM_ST_X16](addr, *[o[i] for i in range(16)])
                             txl.ptx.tcgen05.wait__st.sync.aligned()
-                        # Port: the lanes' O accesses before the next PV (plan.md).
+                        # Port: the lanes' O accesses before the next PV (records/flash_attention4_fp4/plan.md).
                         txl.ptx.tcgen05.fence__before_thread_sync()
                         mk.give(p_first, stage, at=(stage,), owns=output(stage, warp=warp_in_wg))
                         mk.give(stats_free, 1 - stage, at=(1 - stage,), owns=stats_cell(1 - stage))
@@ -1276,7 +1276,7 @@ def make_kernel(
                         inv, txl.Select(rs != txl.float32(0.0), rs, txl.float32(1.0))
                     )
                     mk.take(output_full, stage, at=(stage, o_phase), owns=output(stage, warp=warp_in_wg))
-                    # Port: the last PV before the O loads (plan.md).
+                    # Port: the last PV before the O loads (records/flash_attention4_fp4/plan.md).
                     txl.ptx.tcgen05.fence__after_thread_sync()
                     mk.take(stage_empty, stage, at=(stage, ce_phase), owns=staged_output(stage))
                     o = txl.alloc_local([16], "float32")
@@ -1317,7 +1317,7 @@ def make_kernel(
                     txl.ptx.fence.proxy.async_.shared__cta()
                     mk.give(stage_full, stage, at=(stage,), owns=staged_output(stage))
                     # Port: the O loads complete, and are ordered, before the next tile's first PV and the
-                    # deallocation (plan.md).
+                    # deallocation (records/flash_attention4_fp4/plan.md).
                     txl.ptx.tcgen05.wait__ld.sync.aligned()
                     txl.ptx.tcgen05.fence__before_thread_sync()
                     mk.give(p_first, stage, at=(stage,), owns=output(stage, warp=warp_in_wg))

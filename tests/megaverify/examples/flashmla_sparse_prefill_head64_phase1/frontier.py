@@ -25,7 +25,7 @@ def case(label, *, s_q=2, s_kv=256, topk=256, d_qk=576, **flags):
 
 
 # Upstream Racecheck asks for review of reads through the source's shared-memory aliases (the output staging over K
-# stage zero) on both kernels; on the original it reports the K RoPE proxy crossing of plan.md change 1.
+# stage zero) on both kernels; on the original it reports the K RoPE proxy crossing of records/flashmla_sparse_prefill_head64_phase1/plan.md change 1.
 _ALIAS = {"racecheck": "review", "racecheck-port": "review"}
 _ALIAS_ROPE = {**_ALIAS, "racecheck": "error"}
 _SMALL_CASES = (
@@ -71,7 +71,7 @@ _FAULTS = {
         {"dqk512_sink_topk512": {"verdict": "error"}}),
     # The MMA warp reads the RoPE stage the loaders wrote with cp.async without fence.proxy.async.
     "no_rope_mma_fence": Fault(
-        """                                # Port: the loaders' cp.async writes before the MMAs read the stage (plan.md).
+        """                                # Port: the loaders' cp.async writes before the MMAs read the stage (records/flashmla_sparse_prefill_head64_phase1/plan.md).
                                 txl.ptx.fence.proxy.async_.shared__cta()
 """,
         "",
@@ -83,7 +83,7 @@ _FAULTS = {
         {"dqk512_sink_topk512": {"verdict": "error"}}),
     # Warp 0 deallocates Tensor Memory the other warps' last loads were not fenced before (the original).
     "no_dealloc_fence": warned(Fault(
-        """                            # Port: every lane's last Tensor Memory loads before the deallocation (plan.md).
+        """                            # Port: every lane's last Tensor Memory loads before the deallocation (records/flashmla_sparse_prefill_head64_phase1/plan.md).
                             txl.ptx.tcgen05.fence__before_thread_sync()
 """,
         """                            pass
@@ -156,7 +156,7 @@ class FlashmlaSparsePrefillHead64Phase1(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/flashmla_sparse_prefill_head64_phase1/plan.md).
     defects = (
         Defect('no fence.proxy.async: cp.async RoPE writes before MMA read', kind='proxy', ptx='9.7.9.26.2', control='no_rope_mma_fence', upstream='racecheck'),
         Defect("TMEM dealloc without fencing other warps' last tcgen05.ld", kind='tcgen05', ptx='9.7.17', control='no_dealloc_fence'),
@@ -187,30 +187,7 @@ class FlashmlaSparsePrefillHead64Phase1(Example):
             "lse": np.zeros((c.s_q, c.h_q), np.float32),
         }
 
-    def gpu_inputs(self, config):
-        """The original's operands; a frontier (checker or pressure case) runs the checker's Q, KV, indices, sink and
-        lengths: the lengths and the invalid rows decide the block loop and the skipped copies."""
-        import torch
 
-        data = original.prepare_data(**_config(config))
-        if config["label"] in {c["label"] for c in self.CHECKER_CASES + self.PRESSURE_CASES}:
-            x = self.checker_inputs(config)
-            for name in ("q", "kv", "indices", "attn_sink", "topk_length"):
-                array = x[name]
-                tensor = (torch.from_numpy(array.view(np.uint16)).view(torch.bfloat16)
-                          if array.dtype == ml_dtypes.bfloat16 else torch.from_numpy(array))
-                data[name] = tensor.to(data["q"].device)
-        return data
-
-    def gpu_launch(self, config, data):
-        import torch
-
-        from mvtools import compare
-
-        own = dict(data)
-        for name in ("out", "max_logits", "lse"):
-            own[name] = torch.full_like(data[name], float("nan"))
-        return compare.Launch(original._tirx_args(own), {n: own[n] for n in ("out", "max_logits", "lse")}, keep=own)
 
 
 EXAMPLE = FlashmlaSparsePrefillHead64Phase1()

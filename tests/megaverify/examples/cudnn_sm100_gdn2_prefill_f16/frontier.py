@@ -104,10 +104,10 @@ def _no_fence(owns, frontiers, count=1):
 _TB = "txl.ptx.tcgen05.fence__before_thread_sync()\n"
 _PF = "txl.ptx.fence.proxy.async_.shared__cta()\n"
 _FAULTS = {
-    # ---- the repairs undone (plan.md) ----
+    # ---- the repairs undone (records/cudnn_sm100_gdn2_prefill_f16/plan.md) ----
     "y_inp_no_fence": warned(_without(_TB + '                mk.give(links["y_inp_ready"]', (_F1,),
                                new='                mk.give(links["y_inp_ready"]'), 'W-tcgen'),
-    "seed_no_fence": warned(_without("# The seed's state loads and STATE_INP stores completed (plan.md, change 1).\n"
+    "seed_no_fence": warned(_without("# The seed's state loads and STATE_INP stores completed (records/cudnn_sm100_gdn2_prefill_f16/plan.md, change 1).\n"
                               "                        " + _TB, (_F2,)), 'W-tcgen'),
     "tmem_done_no_fence": warned(_without("            " + _TB + "            _arrive_barrier(arena, protocol[19][0])", (_F1,),
                                    new="            _arrive_barrier(arena, protocol[19][0])"), 'W-tcgen'),
@@ -116,10 +116,10 @@ _FAULTS = {
     "y_inp_take_no_fence": _no_fence("owns=tm(*Y, R) + tm(*KSTATE, when=state_when))", (_F1,)),
     "state_read_take_no_fence": without_after_fence(_PROGRAM, 'owns=tm(*STATE))', {f: "warning" for f in (_F2,)}),
     "vw_no_proxy_fence": _without("                            # CG1 read the stage with ldmatrix (generic proxy); this copy "
-                                  "rewrites it (plan.md,\n                            # change 3).\n"
+                                  "rewrites it (records/cudnn_sm100_gdn2_prefill_f16/plan.md,\n                            # change 3).\n"
                                   "                            " + _PF, (_F1,), new="                            pass\n"),
     "sched_no_warp_sync": _without("# Every lane read the ticket: joined before the elected lane releases the slot "
-                                   "(plan.md, change 4).\n                txl.cuda.warp_sync()\n", (_F3, _F6)),
+                                   "(records/cudnn_sm100_gdn2_prefill_f16/plan.md, change 4).\n                txl.cuda.warp_sync()\n", (_F3, _F6)),
     "state_update_no_diag_wait": _without(
         '                            mk.take(links["diag_done"], diag_stage, at=(diag_stage, qk_scale.phase), owns=diagonal_written)\n',
         (_F1,), new="                            pass\n"),
@@ -159,7 +159,7 @@ _FAULTS = {
     "empty_row_final_state_short": _without("owns=(W(final_state[state_block : state_block + 16384]),) + (", (_F6,),
                                             new="owns=(W(final_state[state_block : state_block + 16383]),) + ("),
 }
-# The links: one take and one give per (situation, mechanism) (plan.md, Frontiers). Takes: a TMA-filled raw stage
+# The links: one take and one give per (situation, mechanism) (records/cudnn_sm100_gdn2_prefill_f16/plan.md, Frontiers). Takes: a TMA-filled raw stage
 # (`q_ready`), a raw stage threads free (`q_done`, the TMA warp's shared load body), a stage a commit frees
 # (`decay_done`), a stage threads fill (`decay_ready`), TMEM a commit fills (`k_state_ready`) or threads hand back
 # (`y_inp_ready`), the checkpoint path's `state_read`, `ckpt_ready`, `ckpt_done`. Gives: the TMA arming and payload
@@ -308,53 +308,7 @@ class CudnnSm100Gdn2PrefillF16(Example):
     def checker_options(self, case):
         return {}
 
-    def gpu_inputs(self, case):
-        return original.prepare_data(**_config(case), backend_config=_BACKEND)
 
-    def gpu_launch(self, case, data):
-        """One side's two launches on ``data``'s inputs: fresh outputs (NaN-filled, as the original's), their
-        TensorMaps, work tables and descriptor workspace, built by the original's own host code."""
-        import torch
-
-        from mvtools import compare
-
-        config = data["config"]
-        out = original._new_outputs(torch, config, data["q"].shape[0])
-        maps = original._base_tensor_maps({**data, "side": out}, "side")
-        work = original._prepare_work_tables(torch, config)["tirx"]
-        owner, workspace = original._aligned_i64(
-            torch, original._TENSOR_MAP_BYTES * original._TENSOR_MAP_ARRAYS * len(config["seq_lens"]))
-        io_t = torch.float16 if config["io_dtype"] == "float16" else torch.bfloat16
-        state_t = torch.bfloat16 if config["state_dtype"] == "bfloat16" else torch.float32
-        dummy_i32 = torch.zeros(8, dtype=torch.int32, device="cuda")
-        dummy_io = torch.zeros(1, dtype=io_t, device="cuda")
-        dummy_state = torch.zeros(1, dtype=state_t, device="cuda")
-        dummy_a_log = torch.zeros(config["heads"], dtype=torch.float32, device="cuda")
-        dummy_dt_bias = torch.zeros(config["heads"], 128, dtype=torch.float32, device="cuda")
-        checkpoint = out.get("checkpoints", dummy_io)
-        scheduler = work["scheduler"] if work["scheduler"] is not None else dummy_i32
-        inputs = [data[name] for name in ("q", "k", "v", "gate", "beta", "w")] + [out["output"]]
-        prologue = (
-            *maps, workspace, data["cu_seqlens"],
-            *(t.view(torch.uint8).reshape(-1) for t in inputs + [checkpoint]),
-            work["staging"].reshape(-1) if work["staging"] is not None else dummy_i32,
-            work["work_count"], work["work_items"].reshape(-1), scheduler, len(config["seq_lens"]),
-            *(t.stride(0) * t.element_size() for t in inputs),
-            checkpoint.stride(0) * checkpoint.element_size() if checkpoint.ndim > 1 else 0,
-            int(config["checkpoint_every_n_tokens"]),
-        )
-        main = (
-            workspace, len(config["seq_lens"]), data["q"].reshape(-1), data["k"].reshape(-1), data["v"].reshape(-1),
-            data["gate"].reshape(-1), data["a_log"] if data["a_log"] is not None else dummy_a_log,
-            (data["dt_bias"] if data["dt_bias"] is not None else dummy_dt_bias).reshape(-1),
-            data["beta"].reshape(-1), data["w"].reshape(-1), data["cu_seqlens"],
-            data["initial_state"].reshape(-1) if data["initial_state"] is not None else dummy_state,
-            out["output"].reshape(-1), out.get("final_state", dummy_state).reshape(-1),
-            work["work_items"].reshape(-1), work["work_count"], scheduler, float(config["scale"]),
-            int(config["checkpoint_every_n_tokens"]),
-        )
-        return compare.Launch((prologue, main), out,
-                              keep=(maps, owner, work, dummy_i32, dummy_io, dummy_state, dummy_a_log, dummy_dt_bias))
 
 
 EXAMPLE = CudnnSm100Gdn2PrefillF16()

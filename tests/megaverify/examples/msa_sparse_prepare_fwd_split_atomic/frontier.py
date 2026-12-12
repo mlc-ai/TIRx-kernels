@@ -82,9 +82,6 @@ _FAULTS = {
 
 
 _LARGE_LABELS = {c["label"] for c in _LARGE_CASES}
-_FRONTIER_LABELS = {c["label"] for c in _CHECKER_CASES + _PRESSURE_CASES}
-# The value ``gpu_launch`` fills the split slots with: an edge the kernel does not store keeps it.
-_UNSET = -7
 
 
 class MsaSparsePrepareFwdSplitAtomic(Example):
@@ -145,64 +142,6 @@ class MsaSparsePrepareFwdSplitAtomic(Example):
             "max_seqlen_q": np.int32(max(seqlens_q)),
             "topk": np.int32(c["topk"]),
         }
-
-    def gpu_inputs(self, config):
-        """A frontier (checker or pressure case) runs its checker inputs (edges, work list and count, the grid
-        ``work_capacity``), in the form of the original's ``prepare_data`` (what ``make_outputs``, ``tirx_args`` and
-        ``gpu_same`` read); the other cases the original's ``prepare_data``."""
-        if config["label"] not in _FRONTIER_LABELS:
-            return original.prepare_data(**_config(config))
-        import torch
-
-        x = self.checker_inputs(config)
-        heads, nnz = int(x["num_heads_kv"]), int(x["nnz_capacity"])
-        return {
-            "config": _config(config),
-            "seqlens_k": original._seqlens_k(config["batch"], config["seqlen_k"], config["blk_kv"],
-                                             config["seqlen_pattern"]),
-            "cu_seqlens_q": torch.from_numpy(x["cu_seqlens_q"]).cuda(),
-            "k2q_row_ptr": torch.from_numpy(x["k2q_row_ptr"]).cuda().reshape(heads, -1),
-            "k2q_q_indices": torch.from_numpy(x["k2q_q_indices"]).cuda().reshape(heads, nnz),
-            "scheduler_metadata": torch.from_numpy(x["scheduler_metadata"]).cuda().reshape(-1, original.WORK_FIELDS),
-            "work_count": torch.from_numpy(x["work_count"]).cuda(),
-            "total_rows": int(x["total_rows"]),
-            "total_q": int(x["total_q"]),
-            "max_seqlen_q": int(x["max_seqlen_q"]),
-            "nnz_capacity": nnz,
-            "work_capacity": int(x["work_capacity"]),
-            "head_kv": heads,
-            "topk": int(x["topk"]),
-        }
-
-    def gpu_launch(self, config, data):
-        import torch
-
-        from mvtools import compare
-
-        outputs = original.make_outputs(data)
-        outputs["k2q_qsplit_indices"].fill_(_UNSET)
-        return compare.Launch(original.tirx_args(data, outputs), outputs, keep=(data, outputs))
-
-    def gpu_same(self, got, want):
-        """Slots are handed out in atomic-arrival order: the counts must agree, and each (query, head) group's slots
-        must be the same set; each stored edge keeps its query index. Every valid edge is stored unless a group has
-        more than ``topk`` (the checker inputs' degrees above topk): then the edges that arrive first are, as many in
-        both."""
-        import torch
-
-        counts = got.out["split_counts"]
-        assert torch.equal(counts, want.out["split_counts"])
-        g, w = got.out["k2q_qsplit_indices"], want.out["k2q_qsplit_indices"]
-        data = got.keep[0]
-        q = data["k2q_q_indices"].reshape(g.shape) & original.Q_IDX_MASK
-        for t in (g, w):
-            assert torch.equal(torch.where(t != _UNSET, t & original.Q_IDX_MASK, q), q)
-        if int(counts.max()) <= data["topk"]:
-            assert torch.equal(g != _UNSET, w != _UNSET)
-        else:
-            assert int((g != _UNSET).sum()) == int((w != _UNSET).sum())
-        assert torch.equal(torch.sort((g >> original.SLOT_SHIFT).reshape(-1)).values,
-                           torch.sort((w >> original.SLOT_SHIFT).reshape(-1)).values)
 
 
 EXAMPLE = MsaSparsePrepareFwdSplitAtomic()

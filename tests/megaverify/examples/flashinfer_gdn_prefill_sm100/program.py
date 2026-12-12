@@ -1136,7 +1136,7 @@ def make_kernel(HQ: int, HV: int, *, _analysis_grid=None, backend_config=None):
                         work[0],
                         owns=R(initial_payload[batch,head,tid1,:]),
                     )
-                # The rendezvous's take: a give and its take belong to different Tiles (plan.md).
+                # The rendezvous's take: a give and its take belong to different Tiles (records/flashinfer_gdn_prefill_sm100/plan.md).
                 with mk.task("join_initial_state", work[0]):
                     joined_state = tuple(
                         tc(

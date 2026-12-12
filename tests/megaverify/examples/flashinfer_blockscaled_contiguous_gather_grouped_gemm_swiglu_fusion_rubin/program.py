@@ -1769,7 +1769,7 @@ def _make_kernel(
                                         with txl.else_():
                                             txl.ptx.cp.async_.bulk.wait_group.read(8)
                     # Every warp completes its accumulator loads before the barrier that the elected
-                    # thread's release follows (plan.md).
+                    # thread's release follows (records/flashinfer_blockscaled_contiguous_gather_grouped_gemm_swiglu_fusion_rubin/plan.md).
                     txl.ptx.tcgen05.wait__ld.sync.aligned()
                     txl.ptx.tcgen05.fence__before_thread_sync()
                     # After the barrier, which follows the storer's read wait, each writer returns its row of the
@@ -1796,7 +1796,7 @@ def _make_kernel(
                 txl.ptx["tcgen05.dealloc.exclusive.cta_group::1.sync.aligned.b32"](
                     tmem_base, txl.uint32(_TMEM_COLUMNS)
                 )
-            # Only a full wait completes the output writes (plan.md: the original's .read wait does not).
+            # Only a full wait completes the output writes (records/flashinfer_blockscaled_contiguous_gather_grouped_gemm_swiglu_fusion_rubin/plan.md: the original's .read wait does not).
             # Warp 0 issued every store; for the other warps the wait has no group to complete.
             with txl.if_(warp == 0):
                 with txl.then_():

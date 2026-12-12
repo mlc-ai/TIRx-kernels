@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0 AND MIT
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""DeepEP dispatch (original.py) decomposed into Tasks. plan.md: why.
+"""DeepEP dispatch (original.py) decomposed into Tasks. records/deepep_dispatch/plan.md: why.
 
 Dispatch kernel (the notify warps run Residual code):
   send (dispatch warp, token)   the warp's metadata, the slot's drain and its store to the destination window
@@ -200,7 +200,7 @@ def _build_dispatch_kernel(
         # after the following native grid sync, which is gated behind this
         # store on SM 0.
         with txl.if_(txl.And(sm_idx == 0, thread_idx < NUM_RANKS)), txl.then_():
-            # Port: a strong store (plan.md, difference 2).
+            # Port: a strong store (records/deepep_dispatch/plan.md, difference 2).
             txl.ptx.st.relaxed.gpu.global_.s32(_gptr(ws_u64, WS_SENDER_COUNTER + thread_idx * 4), txl.int32(0))
         nvlink_barrier(2)
         txl.cuda.grid_sync()
@@ -301,7 +301,7 @@ def _build_dispatch_kernel(
                         )
                         encoded = txl.cast(-total - 1, "int32")
                         _st_shared_s32(rank_expert_count, i, encoded)
-                        # Port: a strong store (plan.md, difference 1).
+                        # Port: a strong store (records/deepep_dispatch/plan.md, difference 1).
                         txl.ptx.st.relaxed.gpu.global_.u64(
                             _gptr(ws_u64, WS_NOTIFY_REDUCTION + i * 8), txl.uint64(0)
                         )
@@ -445,7 +445,7 @@ def _build_dispatch_kernel(
                 slot_bytes = TOKEN_BYTES_GMEM
                 hidden = W(smem[tok_off : tok_off + HIDDEN_BYTES])
 
-                # Where this lane returned the slot after the previous token (plan.md, Tasks): 2 its bulk group, 1 the
+                # Where this lane returned the slot after the previous token (records/deepep_dispatch/plan.md, Tasks): 2 its bulk group, 1 the
                 # launch, 0 nowhere. Before the first token, lane 0 takes it from the launch.
                 held = txl.alloc_local([1], "int32")
                 txl.assign(held[0], txl.Select(lane == 0, 1, 0))
@@ -477,7 +477,7 @@ def _build_dispatch_kernel(
                                 mk.take(launch, 1, owns=holding(1))
                             with txl.else_():
                                 # The warp's first token, or a token after one nobody stored: no store to drain
-                                # (plan.md, difference 4).
+                                # (records/deepep_dispatch/plan.md, difference 4).
                                 txl.ptx.cp.async_.bulk.wait_group.read(0)
                                 mk.take(launch, 1, owns=holding(1))
                         mk.give(handed, token_idx,
@@ -615,7 +615,7 @@ def _build_dispatch_kernel(
                             with txl.then_():
                                 mk.give(stored, token_idx, owns=holding(2))
                             with txl.else_():
-                                # Commits no operation (plan.md, difference 6).
+                                # Commits no operation (records/deepep_dispatch/plan.md, difference 6).
                                 txl.ptx.cp.async_.bulk.commit_group()
                         mk.give(launch, 1, owns=holding(1))
                     txl.cuda.warp_sync()
@@ -785,7 +785,7 @@ def _build_epilogue_kernel(
                         mk.take(handed, i - epi_stride, owns=meta(lane == 0))
                         mk.take(stored, i - epi_stride, at=(0, "read"), owns=source(lane == 0))
                     with txl.else_():
-                        # The warp's first token: no store to drain (plan.md, difference 4).
+                        # The warp's first token: no store to drain (records/deepep_dispatch/plan.md, difference 4).
                         txl.ptx.cp.async_.bulk.wait_group.read(0)
                         mk.take(launch, 1, owns=W(smem[tok_off : tok_off + txl.Select(lane == 0, TOKEN_BYTES_GMEM, 0)]))
             txl.cuda.warp_sync()
@@ -794,7 +794,7 @@ def _build_epilogue_kernel(
             with txl.if_(txl.cuda.elect_sync()), txl.then_():
                 at = ((tok_off + 14432) // 8, phase[0])
                 with mk.task("load", (warp, i)):
-                    # Port: the previous token's generic metadata reads before this async-proxy overwrite (plan.md,
+                    # Port: the previous token's generic metadata reads before this async-proxy overwrite (records/deepep_dispatch/plan.md,
                     # defect of the original).
                     txl.ptx.fence.proxy.async_.shared__cta()
                     # The TMA's read-only source stays with this task.

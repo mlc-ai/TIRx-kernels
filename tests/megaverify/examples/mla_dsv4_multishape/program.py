@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""DeepSeek-V4 sparse MLA decomposed into tasks; see plan.md."""
+"""DeepSeek-V4 sparse MLA decomposed into tasks; see records/mla_dsv4_multishape/plan.md."""
 
 import copy
 
@@ -290,7 +290,7 @@ def make_kernel(
         peer_ready = txl.MBarrier(pool, 1)
         stats_full = txl.MBarrier(pool, 1)
         # A physical byte view of the region the K stages, Q, the output staging and the receive window share
-        # (plan.md: permissions name the physical bytes; a swizzled tile's view is logical).
+        # (records/mla_dsv4_multishape/plan.md: permissions name the physical bytes; a swizzled tile's view is logical).
         mk_pool_end = pool.offset
         pool.move_base_to(0)
         phys = pool.alloc((kv_end,), "uint8")
@@ -328,7 +328,7 @@ def make_kernel(
             "int32", init=txl.max(txl.min(kblk_valid - first_blk, txl.int32(bpc)), 0)
         )
 
-        # ---- links (plan.md) -----------------------------------------------------------------------------------
+        # ---- links (records/mla_dsv4_multishape/plan.md) -----------------------------------------------------------------------------------
         launcher = mk.link()
         q_ready_l = mk.link(mk.contracts.Mbarrier, q_ready, wait_hint="none")
         q_tmem_ready_l = mk.link(mk.contracts.Mbarrier, q_tmem_ready, wait_hint="none")
@@ -337,7 +337,7 @@ def make_kernel(
         k_empty_l = mk.link(mk.contracts.Mbarrier, k_empty, wait_hint="none")
         s_ready_l = mk.link(mk.contracts.Mbarrier, s_ready, wait_hint="none")
         s_free_l = mk.link(mk.contracts.Mbarrier, s_free, wait_hint="none")
-        # The PV issuer's handoffs with the softmax (plan.md): P, the K stage, its mask words and O to the PV
+        # The PV issuer's handoffs with the softmax (records/mla_dsv4_multishape/plan.md): P, the K stage, its mask words and O to the PV
         # (p_ready); the PV's commit returns the P buffer and O, and a stage no later block reuses (p_free); in the
         # two-pass form each PV half's commit hands its O columns and the stage half it read (pv_half).
         p_ready_l = mk.link(mk.contracts.Mbarrier, p_ready, wait_hint="none")
@@ -391,7 +391,7 @@ def make_kernel(
 
         def pv_half_owns(stage, h):
             # Two-pass: what PV half h's commit hands the epilogue: the O columns and the staging rows over the
-            # stage of every chunk whose fetch waits for it (plan.md).
+            # stage of every chunk whose fetch waits for it (records/mla_dsv4_multishape/plan.md).
             owns = ()
             for c in range(8):
                 if epi_half(c) != h:
@@ -414,7 +414,7 @@ def make_kernel(
             return tmem(lo, hi, warp_)
 
         def stage_part(stage, w_):
-            # The bytes of K stage `stage` a softmax warp takes for the CTA (plan.md): layout G, warp 0 all of
+            # The bytes of K stage `stage` a softmax warp takes for the CTA (records/mla_dsv4_multishape/plan.md): layout G, warp 0 all of
             # it; layout E, warp 0 (1) the first (second) 4 KB of every 8 KB, the staging rows of heads 0-31
             # (32-63) of a chunk, which the warps of its pair stage.
             if small:
@@ -687,7 +687,7 @@ def make_kernel(
                                 mk.take(s_ready_l, last % n_sbuf, at=(last % n_sbuf, (last // n_sbuf) & 1),
                                         owns=over_q(True))
                         elif two_pass:
-                            # Residual: the window is the CTA's own memory, which no QK reads (plan.md).
+                            # Residual: the window is the CTA's own memory, which no QK reads (records/mla_dsv4_multishape/plan.md).
                             hot_wait(s_ready, last, 0)
                         else:
                             hot_wait(s_ready, last % n_sbuf, (last // n_sbuf) & 1)
@@ -1215,7 +1215,7 @@ def make_kernel(
                     mk.take(p_free_l, last % 2, at=(last % 2, (last // 2) & 1),
                             owns=(p_buf(last % 2), k_stage(last % nstage), tmem(O_BASE, O_BASE + o_width, warp)))
                 txl.ptx["tcgen05.fence::after_thread_sync"]()
-                # Port: the PV's completion, observed here, relayed to the epilogue's loads (plan.md).
+                # Port: the PV's completion, observed here, relayed to the epilogue's loads (records/mla_dsv4_multishape/plan.md).
                 txl.ptx["tcgen05.fence::before_thread_sync"]()
             iket_end(t_tail)
             t_stats = iket_range("sm-stats")
@@ -1243,7 +1243,7 @@ def make_kernel(
                     txl.ptx["bar.arrive"](txl.uint32(11), txl.uint32(32 + (32 if small else 64)))
             if two_pass and not small:
                 if C > 1:
-                    # Change (plan.md): the statistics stores before the epilogue's reads, inside the Task (the
+                    # Change (records/mla_dsv4_multishape/plan.md): the statistics stores before the epilogue's reads, inside the Task (the
                     # source orders them only through the stats_full arm).
                     txl.ptx["bar.sync"](txl.uint32(3), txl.uint32(256))
                 else:
@@ -1303,11 +1303,11 @@ def make_kernel(
             def fetch(c):
                 if two_pass:
                     with txl.if_(n_blk > 0), txl.then_():
-                        # The chunk's O columns and its staging rows over the stage (plan.md).
+                        # The chunk's O columns and its staging rows over the stage (records/mla_dsv4_multishape/plan.md).
                         over_stage = staging_rows(c, active=c * CHUNK < stage_bytes)
                         if fp8 and not small:
                             # Repair: the chunk's staging rows from 16 KB on overlap the V half the second PV half
-                            # reads (FP8 layout E): wait for that half's commit (plan.md).
+                            # reads (FP8 layout E): wait for that half's commit (records/mla_dsv4_multishape/plan.md).
                             mk.take(pv_half_l, txl.if_then_else(c >= 2, 1, 0), at=(txl.if_then_else(c >= 2, 1, 0), 0),
                                     owns=(chunk_cols(c), over_stage))
                         else:
@@ -1495,18 +1495,18 @@ def make_kernel(
                     with txl.if_(is_leader), txl.then_():
                         txl.ptx["cp.async.bulk.wait_group.read"](txl.int32(0))
                 iket_end(t_st)
-                # Repair: the O loads before the final synchronization and the deallocation (plan.md).
+                # Repair: the O loads before the final synchronization and the deallocation (records/mla_dsv4_multishape/plan.md).
                 txl.ptx["tcgen05.fence::before_thread_sync"]()
                 return
 
             n_mine = txl.local_scalar("int32", init=(txl.int32(8) - rank + C - 1) // C)
             if small and two_pass:
-                # Change (plan.md): warp 0's statistics stores before every softmax warp's reads, inside the Task
+                # Change (records/mla_dsv4_multishape/plan.md): warp 0's statistics stores before every softmax warp's reads, inside the Task
                 # (the source orders them only through lane 0's stats_full arm; the port's earlier repair was this
                 # warp's __syncwarp).
                 txl.ptx["bar.sync"](txl.uint32(3), txl.uint32(128))
             # The receive arms leave the attention task, which takes them (a give and its take belong to different
-            # Tile occurrences, plan.md).
+            # Tile occurrences, records/mla_dsv4_multishape/plan.md).
             att[0].__exit__(None, None, None)
             with mk.task("arm", 0):
                 with txl.if_(etid == 0), txl.then_():
@@ -1670,7 +1670,7 @@ def make_kernel(
                 with txl.if_(is_leader), txl.then_():
                     txl.ptx["cp.async.bulk.wait_group.read"](txl.int32(0))
             iket_end(t_st)
-            # Repair: the O loads before the final synchronization and the deallocation (plan.md).
+            # Repair: the O loads before the final synchronization and the deallocation (records/mla_dsv4_multishape/plan.md).
             txl.ptx["tcgen05.fence::before_thread_sync"]()
 
         roles = txl.specialize(chain_dispatch=True)
@@ -1933,7 +1933,7 @@ def make_h128_kernel(s_q, topk, swa_rows, comp_rows, *, backend_config=None):
         valid_empty = txl.MBarrier(pool, 4)
         clc_response_ready = txl.TMABar(pool, 1)
         clc_empty = txl.MBarrier(pool, 1)
-        # Repair (plan.md, H4): gather warps 5-7 report their wait on each Q unit's release to warp 4, per job parity
+        # Repair (records/mla_dsv4_multishape/plan.md, H4): gather warps 5-7 report their wait on each Q unit's release to warp 4, per job parity
         # and Q unit.
         q_met = txl.MBarrier(pool, 4)
 
@@ -1941,7 +1941,7 @@ def make_h128_kernel(s_q, topk, swa_rows, comp_rows, *, backend_config=None):
         tmem_start_addr = pool.alloc((1,), "uint32", align=4)
         if is_k_valid.data_alignment % 16:
             raise ValueError("is_k_valid must be 16-byte aligned for the u32 view")
-        # A flat view of the ring's physical elements (plan.md: permissions name physical bytes).
+        # A flat view of the ring's physical elements (records/mla_dsv4_multishape/plan.md: permissions name physical bytes).
         mk_pool_end = pool.offset
         pool.move_base_to(0)
         ring_phys = pool.alloc((NUM_UNITS * UNIT_ELEMS,), "bfloat16")
@@ -1985,7 +1985,7 @@ def make_h128_kernel(s_q, topk, swa_rows, comp_rows, *, backend_config=None):
             )
             return mapped
 
-        # ---- links and permissions (plan.md) -------------------------------------------------------------
+        # ---- links and permissions (records/mla_dsv4_multishape/plan.md) -------------------------------------------------------------
         launcher = mk.link()
         reader_id = warp_idx * 32 + lane_idx
 
@@ -2000,12 +2000,12 @@ def make_h128_kernel(s_q, topk, swa_rows, comp_rows, *, backend_config=None):
         k_empty_l = mk.link(mk.contracts.Mbarrier, k_empty, cta_group=2, cta_mask=3)
         umma_ready_l = mk.link(mk.contracts.Mbarrier, umma_ready, cta_group=2, cta_mask=3, wait_hint="none")
         p_empty_l = mk.link(mk.contracts.Mbarrier, p_empty, remote=0, wait_hint="none")
-        # Port (plan.md): the copy's commit to CTA 0's q_consumed only; nobody waits CTA 1's copy.
+        # Port (records/mla_dsv4_multishape/plan.md): the copy's commit to CTA 0's q_consumed only; nobody waits CTA 1's copy.
         q_consumed_l = mk.link(mk.contracts.Mbarrier, committed(q_consumed), cta_group=2, cta_mask=1)
         tq_ready_l = mk.link(mk.contracts.Mbarrier, tq_ready, cta_group=2)
         valid_full_l = mk.link(mk.contracts.Mbarrier, valid_full, wait_hint="none")
         valid_empty_l = mk.link(mk.contracts.Mbarrier, valid_empty)
-        # The attention roles (plan.md): the softmax warpgroups' P, K unit and (after a job's first block) O to the
+        # The attention roles (records/mla_dsv4_multishape/plan.md): the softmax warpgroups' P, K unit and (after a job's first block) O to the
         # PV (so_full); the PV's commit returns the P buffer and O (not after a job's last block) to the softmax
         # warpgroups; the running maximum between the warpgroups (m_ready); O after a job's last PV to the store
         # (q_released) and back (t_out_empty); the row scale and the warpgroup 1 row statistics to the store (li_full)
@@ -2331,7 +2331,7 @@ def make_h128_kernel(s_q, topk, swa_rows, comp_rows, *, backend_config=None):
 
         initialize_protocol()
 
-        # The launch's gives of the pre-completed first phases (plan.md): each CTA's units and mask stages on its
+        # The launch's gives of the pre-completed first phases (records/mla_dsv4_multishape/plan.md): each CTA's units and mask stages on its
         # own barriers; the pair's S columns on CTA 0's p_empty.
         for init_stage in range(NUM_UNITS):
             mk.give(k_empty_l, init_stage, at=(init_stage, 1), owns=ring_unit(init_stage), completion="init")
@@ -2503,7 +2503,7 @@ def make_h128_kernel(s_q, topk, swa_rows, comp_rows, *, backend_config=None):
                 store_output(last_epoch, last_s_q_idx)
             txl.ptx["tcgen05.fence::before_thread_sync"]()
             txl.ptx["bar.sync"](txl.uint32(0), txl.uint32(128))
-            # Repair (plan.md): the deallocation moves after the final cluster_sync.
+            # Repair (records/mla_dsv4_multishape/plan.md): the deallocation moves after the final cluster_sync.
             txl.cuda.iket.range_end(q_o_token[0])
 
         def kv_gather():
@@ -2542,8 +2542,8 @@ def make_h128_kernel(s_q, topk, swa_rows, comp_rows, *, backend_config=None):
                     wg1_topk_len = txl.local_scalar("int32")
                     txl.ptx.ld.global_.s32(wg1_topk_len, topk_lens.ptr_to([wg1_s_q_idx]))
                     wg1_num_k_blocks = txl.max((wg1_topk_len + B_TOPK - 1) // B_TOPK, 1)
-                    # Port (plan.md): every gather lane waits the Q units' release (warp 4's lane writes them), so
-                    # each lane's next wait on a unit is on the phase after one it observed. Repair (plan.md, H4):
+                    # Port (records/mla_dsv4_multishape/plan.md): every gather lane waits the Q units' release (warp 4's lane writes them), so
+                    # each lane's next wait on a unit is on the phase after one it observed. Repair (records/mla_dsv4_multishape/plan.md, H4):
                     # warps 5-7 report each wait to warp 4, which copies Q only then, so a unit's next phase (the Q's
                     # consumption) completes only after every lane's wait has returned (M-gen).
                     with txl.if_(wg1_warp_idx != 0), txl.then_(), mk.task("gather_q_wait", 0):
@@ -2564,7 +2564,7 @@ def make_h128_kernel(s_q, topk, swa_rows, comp_rows, *, backend_config=None):
                                     owns=ring_unit(ring.stage))
                             q_slot = txl.bitwise_and(q_job, txl.int32(1)) * 2 + unit_sel
                             mk.take(q_met_l, q_slot, at=(q_slot, txl.bitwise_and(q_job >> 1, txl.int32(1))), owns=())
-                        # Port (plan.md): the unit's arm, which the source's MMA thread made before its wait, by the leader's
+                        # Port (records/mla_dsv4_multishape/plan.md): the unit's arm, which the source's MMA thread made before its wait, by the leader's
                         # first gather warp after the unit's release and before its copies; the MMA only waits (a give
                         # and its take belong to different Tile occurrences).
                         with txl.if_(txl.And(cta_idx == 0, wg1_warp_idx == 0)), txl.then_():
@@ -2633,7 +2633,7 @@ def make_h128_kernel(s_q, topk, swa_rows, comp_rows, *, backend_config=None):
                         mk.take(k_empty_l, ring.stage, at=(ring.stage, txl.bitwise_xor(ring.phase, 1)),
                                 owns=unit_piece(ring.stage, wg1_warp_idx))
                         txl.cuda.iket.range_end(gt_wait_tok[0])
-                        # Port (plan.md): the unit's arm, which the source's MMA thread made before its wait, by the leader's
+                        # Port (records/mla_dsv4_multishape/plan.md): the unit's arm, which the source's MMA thread made before its wait, by the leader's
                         # first gather warp after the unit's release and before its copies; the MMA only waits (a give
                         # and its take belong to different Tile occurrences).
                         with txl.if_(txl.And(cta_idx == 0, wg1_warp_idx == 0)), txl.then_():
@@ -2741,7 +2741,7 @@ def make_h128_kernel(s_q, topk, swa_rows, comp_rows, *, backend_config=None):
                             txl.uint32(0),
                             txl.Or(ki != 0, txl.bool(False)),
                         )
-                    # S, and the unit on to the PV through the softmax (plan.md).
+                    # S, and the unit on to the PV through the softmax (records/mla_dsv4_multishape/plan.md).
                     mk.give(umma_ready_l, s_buf, at=(s_buf,), owns=(s_cols(s_buf), ring_unit(qk_ring.stage, group=True)),
                             completion="tcgen05")
                     with txl.if_(is_last), txl.then_():
@@ -2765,7 +2765,7 @@ def make_h128_kernel(s_q, topk, swa_rows, comp_rows, *, backend_config=None):
                         issue_qk(k == n_blocks - 1)
                     qk_task.__exit__(None, None, None)
                     jobs.advance()
-                # Port: the Q copies' completion, observed through q_consumed, relayed to the deallocation (plan.md).
+                # Port: the Q copies' completion, observed through q_consumed, relayed to the deallocation (records/mla_dsv4_multishape/plan.md).
                 txl.ptx["tcgen05.fence::before_thread_sync"]()
             txl.cuda.iket.range_end(qk_role_token[0])
 
@@ -2788,7 +2788,7 @@ def make_h128_kernel(s_q, topk, swa_rows, comp_rows, *, backend_config=None):
                 def issue_pv(is_first, is_last):
                     pbuf = txl.bitwise_and(pv_blk.stage, 1)
                     mm_ws_tok = iket_range("mm-wait-sofull")
-                    # Both CTAs' P and K unit, and O after the job's first block (plan.md).
+                    # Both CTAs' P and K unit, and O after the job's first block (records/mla_dsv4_multishape/plan.md).
                     mk.take(so_full_l, pbuf, at=(pbuf, txl.bitwise_and(txl.shift_right(pv_blk.stage, 1), 1)),
                             owns=(p_buf(pbuf, group=True), ring_unit(pv_ring.stage, group=True),
                                   tm(TMEM_O, 256, group=True, active=txl.Not(is_first))))
@@ -2940,14 +2940,14 @@ def make_h128_kernel(s_q, topk, swa_rows, comp_rows, *, backend_config=None):
                     sm_wait_tok = iket_range("sm-wait-s")
                     valid_word = R(is_k_valid[v_stage, txl.if_then_else(local_warp_idx >= 2, 4, 0):
                                               txl.if_then_else(local_warp_idx >= 2, 4, 0) + 4], ctas=mine)
-                    # The mask word passes through a per-CTA task of this warpgroup (plan.md).
+                    # The mask word passes through a per-CTA task of this warpgroup (records/mla_dsv4_multishape/plan.md).
                     with in_mask_task():
                         mk.take(valid_full_l, v_stage, at=(v_stage, v_phase), owns=valid_word)
                     resume()
                     p = txl.alloc_local((32,), "uint32")
                     p_peer = txl.alloc_local((32,), "uint32")
                     # S (this warp's lanes) and, by the warpgroup's warp 0, this CTA's K unit of block k, which
-                    # reaches the PV through so_full (plan.md). Block k's unit follows the job's two Q units.
+                    # reaches the PV through so_full (records/mla_dsv4_multishape/plan.md). Block k's unit follows the job's two Q units.
                     k_unit = (2 * ((jobs.block_idx - block_idx) // grid_ctas + 1) + c0 + k) % NUM_UNITS
                     mk.take(umma_ready_l, sel, at=(sel, sblk.phase),
                             owns=(s_cols(sel, warp_=local_warp_idx, group=False),
@@ -3342,7 +3342,7 @@ def make_h128_kernel(s_q, topk, swa_rows, comp_rows, *, backend_config=None):
             softmax(1)
 
         txl.cuda.cluster_sync()
-        # Repair (plan.md): the cta_group::2 deallocation after both CTAs' Tensor Memory accesses.
+        # Repair (records/mla_dsv4_multishape/plan.md): the cta_group::2 deallocation after both CTAs' Tensor Memory accesses.
         with txl.if_(warp_idx == 0), txl.then_():
             txl.ptx["tcgen05.dealloc.cta_group::2.sync.aligned.b32"](
                 txl.uint32(0), txl.uint32(512)

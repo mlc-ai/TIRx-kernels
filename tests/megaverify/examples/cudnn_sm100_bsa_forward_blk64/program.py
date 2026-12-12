@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""cuDNN SM100 blk64 block-sparse attention forward (and its split combine) decomposed into Tasks; see plan.md."""
+"""cuDNN SM100 blk64 block-sparse attention forward (and its split combine) decomposed into Tasks; see records/cudnn_sm100_bsa_forward_blk64/plan.md."""
 
 import tirx_kernels.tirx_lite as txl
 from tirx_kernels.ported.cudnn.bsa._block_sparse_attention_forward_sm100_blk64 import kernel as _combine_source
@@ -169,7 +169,7 @@ def make_forward_kernel(*, backend_config=None, **config):
             clc_response = pool.alloc((4,), "uint32", align=16)
         if allow_empty:
             # Port: the load warp's hand-off of the alias region to the correction warps for an item without work
-            # (plan.md).
+            # (records/cudnn_sm100_bsa_forward_blk64/plan.md).
             alias_pass = txl.MBarrier(pool, 1)
         pool.alloc((4096 - pool.offset,), "uint8")
         q_smem = pool.alloc((8192,), "bfloat16", align=1024)
@@ -235,7 +235,7 @@ def make_forward_kernel(*, backend_config=None, **config):
             txl.ptx.fence.mbarrier_init.release.cluster()
             txl.cuda.cta_sync()
         txl.cuda.cta_sync()
-        # The roles' Tiles meet only through these links (plan.md).
+        # The roles' Tiles meet only through these links (records/cudnn_sm100_bsa_forward_blk64/plan.md).
         launcher = mk.link()
         linked = (q_full, q_empty, kv_full, kv_empty, spo_full, spo_empty, plast_full, oacc_full, stats_empty, oepi_full,
                   oepi_empty) + ((alias_pass,) if allow_empty else ())
@@ -245,7 +245,7 @@ def make_forward_kernel(*, backend_config=None, **config):
         q_empty_link = mk.link(mk.contracts.Mbarrier, q_empty)
         kv_full_link = mk.link(mk.contracts.Mbarrier, kv_full)
         kv_empty_link = mk.link(mk.contracts.Mbarrier, kv_empty)
-        # The item's last accumulator commit also hands the alias region to the correction warps (plan.md).
+        # The item's last accumulator commit also hands the alias region to the correction warps (records/cudnn_sm100_bsa_forward_blk64/plan.md).
         oacc_full_link = mk.link(mk.contracts.Mbarrier, oacc_full)
         score_full_link = mk.link(mk.contracts.Mbarrier, spo_full)
         p_first_link = mk.link(mk.contracts.Mbarrier, spo_empty)
@@ -354,12 +354,12 @@ def make_forward_kernel(*, backend_config=None, **config):
         def advance_work(alias_give=None, alias_take=None):
             if use_clc:
                 if alias_give is not None:
-                    # Port: this warp's bar 0 is the arrive of the alias region's hand-off (plan.md).
+                    # Port: this warp's bar 0 is the arrive of the alias region's hand-off (records/cudnn_sm100_bsa_forward_blk64/plan.md).
                     mk.give(boundary_link, 0, at=(0,), owns=alias_give)
                 elif alias_take is not None:
                     mk.take(boundary_link, 0, at=(0,), owns=alias_take)
                 else:
-                    # Port: every warp names bar 0's thread count, as the link's arrive and sync must (plan.md).
+                    # Port: every warp names bar 0's thread count, as the link's arrive and sync must (records/cudnn_sm100_bsa_forward_blk64/plan.md).
                     txl.ptx.bar.sync(txl.uint32(0), txl.uint32(WARPS * 32))
                 mk.take(clc_full_link, 0, at=(0, clc_consumer_phase), owns=R(clc_response[:]))
                 _query_cancel_response(clc_response, q_block, head, batch_idx, work_valid)
@@ -388,7 +388,7 @@ def make_forward_kernel(*, backend_config=None, **config):
         with r_idle:
             if use_clc:
                 clc_producer_phase = txl.local_scalar("int32", init=1)
-                # Warp 15 writes the response and reads it: two Tiles a round (plan.md).
+                # Warp 15 writes the response and reads it: two Tiles a round (records/cudnn_sm100_bsa_forward_blk64/plan.md).
                 rnd = txl.local_scalar("int32", init=0)
                 with txl.while_(work_valid != 0):
                     with mk.task("clc_request", rnd):
@@ -398,7 +398,7 @@ def make_forward_kernel(*, backend_config=None, **config):
                                 "clusterlaunchcontrol.try_cancel.async.shared::cta"
                                 ".mbarrier::complete_tx::bytes.multicast::cluster::all.b128"
                             ](txl.address_of(clc_response[0]), txl.address_of(clc_full.buf[0]))
-                            # Port: the source arms clc_full before its try_cancel (plan.md).
+                            # Port: the source arms clc_full before its try_cancel (records/cudnn_sm100_bsa_forward_blk64/plan.md).
                             mk.give(clc_full_link, 0, at=(0,), completion="target", tx=16, owns=W(clc_response[:]))
                         txl.assign(clc_producer_phase, clc_producer_phase ^ 1)
                     with mk.task("clc_read", rnd):
@@ -408,7 +408,7 @@ def make_forward_kernel(*, backend_config=None, **config):
                     mk.take(clc_empty_link, 0, at=(0, clc_producer_phase), owns=W(clc_response[:]))
 
         with r_load, mk.task("load", cta_index):
-            # The alias region: the load warp fills it first, and takes it back at every item boundary (plan.md).
+            # The alias region: the load warp fills it first, and takes it back at every item boundary (records/cudnn_sm100_bsa_forward_blk64/plan.md).
             mk.take(launcher, -1 - 4 * cta_index, owns=alias_cells_all + metadata())
             q_prod_phase = txl.local_scalar("int32", init=1)
             kv_stage = txl.local_scalar("int32", init=0)
@@ -421,7 +421,7 @@ def make_forward_kernel(*, backend_config=None, **config):
                     txl.assign(kv_phase, kv_phase ^ 1)
 
             def load_group(kind, reverse_group, ordinal):
-                # The task keeps the alias part between items: an item's first three loads take the rest (plan.md).
+                # The task keeps the alias part between items: an item's first three loads take the rest (records/cudnn_sm100_bsa_forward_blk64/plan.md).
                 mk.take(kv_empty_link, kv_stage, at=(kv_stage, kv_phase), owns=stage_rest(kv_stage, ordinal < 3))
                 with txl.if_(txl.cuda.elect_sync()), txl.then_():
                     with txl.unroll(4) as sub:
@@ -461,7 +461,7 @@ def make_forward_kernel(*, backend_config=None, **config):
                                 txl.cuda.cvta_generic_to_shared(kv_full.ptr_to([kv_stage])),
                                 TMA_CACHE,
                             )
-                    # Port: the source arms kv_full before its copies (plan.md).
+                    # Port: the source arms kv_full before its copies (records/cudnn_sm100_bsa_forward_blk64/plan.md).
                     mk.give(kv_full_link, kv_stage, at=(kv_stage,), completion="target", tx=65536,
                             owns=whole_stage(kv_stage))
                 advance_kv()
@@ -485,7 +485,7 @@ def make_forward_kernel(*, backend_config=None, **config):
                                 txl.cuda.cvta_generic_to_shared(q_full.ptr_to([0])),
                                 TMA_CACHE,
                             )
-                        # Port: the source arms q_full before its copies (plan.md).
+                        # Port: the source arms q_full before its copies (records/cudnn_sm100_bsa_forward_blk64/plan.md).
                         mk.give(q_full_link, 0, at=(0,), completion="target", tx=16384, owns=W(q_smem[:]))
                     txl.assign(q_prod_phase, q_prod_phase ^ 1)
                     # A load's ordinal in the item: K, K, then V and K alternately, then V, V (2 n_iter loads).
@@ -500,7 +500,7 @@ def make_forward_kernel(*, backend_config=None, **config):
                     load_group(1, 0, 2 * n_iter - 1)
                 if allow_empty:
                     with txl.if_(has_work == txl.bool(False)), txl.then_():
-                        # Port: an item without work: the correction warps write the alias region next (plan.md).
+                        # Port: an item without work: the correction warps write the alias region next (records/cudnn_sm100_bsa_forward_blk64/plan.md).
                         mk.give(alias_pass_link, 0, at=(0,), owns=alias_cells_all)
                 advance_work(alias_take=alias_cells_all)
             # The oldest of the last item's last three releases (or an init give): the stage less its alias part.
@@ -553,7 +553,7 @@ def make_forward_kernel(*, backend_config=None, **config):
                                 txl.uint64(0),
                             )
                     with txl.if_(txl.cuda.elect_sync()), txl.then_():
-                        # The commit also covers the PV before it: O travels with S (plan.md).
+                        # The commit also covers the PV before it: O travels with S (records/cudnn_sm100_bsa_forward_blk64/plan.md).
                         mk.give(score_full_link, stage, at=(stage,), completion="tcgen05",
                                 owns=score(stage) + (output(stage) if o_held else ()))
 
@@ -708,7 +708,7 @@ def make_forward_kernel(*, backend_config=None, **config):
                         wg_count = n_iter // 2
                         iteration = txl.local_scalar("int32", init=0)
                         with txl.while_(iteration < wg_count):
-                            # The score commit carries O once a PV preceded it (plan.md).
+                            # The score commit carries O once a PV preceded it (records/cudnn_sm100_bsa_forward_blk64/plan.md).
                             mk.take(score_full_link, stage, at=(stage, score_phase),
                                     owns=score(stage, local_warp) + output(stage, local_warp, iteration != 0))
                             txl.ptx.tcgen05.fence__after_thread_sync()
@@ -871,11 +871,11 @@ def make_forward_kernel(*, backend_config=None, **config):
             def pair_sync(round_):
                 """Port: partner warps w and w ^ 2 meet on named barrier 11 + (w & 1) (64 threads) instead of the
                 source's reduce_bar arrive and wait: inside one Task an mbarrier is a link's, and a give and its take
-                belong to different Tasks (plan.md)."""
+                belong to different Tasks (records/cudnn_sm100_bsa_forward_blk64/plan.md)."""
                 txl.ptx.bar.sync(txl.cast(11 + (corr_warp & 1), "uint32"), txl.uint32(64))
 
             with mk.task("correction", cta_index):
-                # The accumulators, which the first spo_empty arrivals give the MMA (plan.md), and the exchange cells.
+                # The accumulators, which the first spo_empty arrivals give the MMA (records/cudnn_sm100_bsa_forward_blk64/plan.md), and the exchange cells.
                 mk.take(launcher, -4 - 4 * cta_index, owns=output(0, corr_warp) + output(1, corr_warp)
                         + (W(pair_smem[:]),) + metadata())
                 oacc_phase = txl.local_scalar("int32", init=0)
@@ -901,7 +901,7 @@ def make_forward_kernel(*, backend_config=None, **config):
                         pair = txl.local_scalar("int32", init=0)
                         with txl.while_(pair < corr_pairs):
                             with txl.unroll(2) as stage:
-                                # O comes with the statistics from the second score on (plan.md).
+                                # O comes with the statistics from the second score on (records/cudnn_sm100_bsa_forward_blk64/plan.md).
                                 mk.take(stats_link, stage * 4 + corr_warp, at=(3 + stage * 4 + corr_warp,), owns=stats_cells(stage, corr_warp) + output(stage, corr_warp))
                                 scale = _ld_shared_f32(stats_smem, stage * 128 + tid128)
                                 ballot = txl.local_scalar("uint32")
@@ -966,7 +966,7 @@ def make_forward_kernel(*, backend_config=None, **config):
                         txl.assign(max_safe, txl.float32(0.0))
                         mk.take(staged_free_link, 0, at=(0, oepi_phase), owns=())
                         if allow_empty:
-                            # Port: the alias region from the load warp (plan.md).
+                            # Port: the alias region from the load warp (records/cudnn_sm100_bsa_forward_blk64/plan.md).
                             mk.take(alias_pass_link, 0, at=(0, alias_phase), owns=alias_cells_all)
                             txl.assign(alias_phase, alias_phase ^ 1)
 

@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""FlashInfer clustered exact top-k decomposed into Tasks; see plan.md."""
+"""FlashInfer clustered exact top-k decomposed into Tasks; see records/flashinfer_fast_topk_clusters/plan.md."""
 
 from typing import Any
 
@@ -329,7 +329,7 @@ def get_kernel(
         if nc > 1:
             txl.ptx.barrier.cluster.wait()
         elif t > 1:
-            # Port: thread 0 resets the bank counter every thread read last round (plan.md).
+            # Port: thread 0 resets the bank counter every thread read last round (records/flashinfer_fast_topk_clusters/plan.md).
             txl.cuda.cta_sync()
         with txl.if_(tid < RADIX), txl.then_():
             R.st_shared_u32(hist, (phase ^ 1) * RADIX + tid, txl.uint32(0))

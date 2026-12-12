@@ -231,8 +231,8 @@ _FAULTS = {
                               {"base_t3_gate_copy": _ERROR, "dyn_t2": _ERROR, "dyn_t2_rescan": _ERROR,
                                "split_t3_n2_switch": _ERROR, "base_t3_gate_nocopy": _ERROR}, count=None),
     # The repair: per-warp CLC stores reloaded two units later without their read wait (the original).
-    "restore_clc_stage_reuse": Fault("                    if warp_auto:\n                        # Repair (plan.md)",
-                                     "                    if False:\n                        # Repair (plan.md)",
+    "restore_clc_stage_reuse": Fault("                    if warp_auto:\n                        # Repair (records/kda_decode_multishape/plan.md)",
+                                     "                    if False:\n                        # Repair (records/kda_decode_multishape/plan.md)",
                                      {"clc_t1_n8_warp": _ERROR}),
     # The port's strong ticket resets back to the original's plain stores.
     "weak_ticket_reset": Fault("txl.ptx.st.relaxed.gpu.global_.s32(sched.ptr_to(", "txl.ptx.st.global_.s32(sched.ptr_to(",
@@ -333,18 +333,6 @@ def _frontier_of(c):
                 extra=6, sms=hardware_num_sms())
 
 
-def _torch(x):
-    import torch
-
-    a = np.ascontiguousarray(x)
-    if a.dtype == BF16:
-        return torch.from_numpy(a.view(np.uint16).copy()).view(torch.bfloat16).cuda()
-    return torch.from_numpy(a.copy()).cuda()
-
-
-_ORDER = ("q", "k", "v", "g", "beta", "a_log", "dt_bias", "state_in", "state_out", "output", "ssm_idx", "num_accepted")
-
-
 class KdaDecodeMultishape(Example):
     original, program = original, program
     backend = _OFFLINE_BACKEND
@@ -356,7 +344,7 @@ class KdaDecodeMultishape(Example):
     cost = _COST_CASES
     bench = tuple(original.CONFIGS)
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/kda_decode_multishape/plan.md).
     defects = (
         Defect("clc per-warp stores: thread 0's TMA reloads a state stage warps 1-3's bulk stores still read",
                kind="async", ptx="9.7.9.26.1", control="restore_clc_stage_reuse"),
@@ -364,57 +352,10 @@ class KdaDecodeMultishape(Example):
                kind="async", ptx="9.7.9.26.1", control="restore_rescan_over_staging", upstream="racecheck"),
     )
 
-    original_skip = {"large_dyn_t4_first_rescan": "the original races here (its second defect): 3 of 30 runs on one "
-                                                  "input differed in 2 state slots; ours never did"}
-
     def get_kernel(self, module, c):
         c = _frontier_of(c)
         family, params = _resolve(module, c)
         return build(module, family, params, self.backend)
-
-    def gpu_inputs(self, c):
-        import torch
-
-        if "num_tokens" in c:
-            # A timed case: the original's own data (prepare_data), bound as its setup binds it.
-            data = original.prepare_data(**{k: c[k] for k in original._CONFIG_KEYS})
-            gate = data["A_log"] is not None
-            spec = c["num_tokens"] > 1
-            dummy_f32 = torch.zeros(4, dtype=torch.float32, device="cuda")
-            dummy_i32 = torch.zeros(1, dtype=torch.int32, device="cuda")
-            x = {"q": data["q"].view(-1), "k": data["k"].view(-1), "v": data["v"].view(-1), "g": data["g"].view(-1),
-                 "beta": data["beta"].view(-1),
-                 "a_log": data["A_log"].contiguous().view(-1).float() if gate else dummy_f32,
-                 "dt_bias": data["dt_bias"].contiguous().view(-1).float() if gate else dummy_f32,
-                 "state_in": data["initial_state"].view(-1), "state_out": data["final_state"].view(-1),
-                 "output": data["output"].view(-1),
-                 "ssm_idx": data["ssm_state_indices"].contiguous().view(-1) if spec else dummy_i32,
-                 "num_accepted": data["num_accepted_tokens"].contiguous().view(-1) if spec else dummy_i32,
-                 "scale": float(data["scale"]),
-                 "lower_bound": float(data["lower_bound"]) if data["lower_bound"] is not None else 0.0,
-                 "num_slots": int(data["initial_state"].shape[0]), "num_seqs": int(c["num_seqs"])}
-            return x
-        a = _arrays(c)
-        x = {name: _torch(a[name]) for name in _ORDER}
-        sc = _scalars(c)
-        x.update(scale=float(sc["scale"]), lower_bound=float(sc["lower_bound"]), num_slots=int(sc["num_slots"]),
-                 num_seqs=int(sc["num_seqs"]))
-        return x
-
-    def gpu_launch(self, c, x):
-        import torch
-        from mvtools import compare
-
-        c = _frontier_of(c)
-        family, params = _resolve(self.original, c)
-        out = {"output": torch.zeros_like(x["output"]), "state_out": x["state_in"].clone()}
-        args = [x[name] for name in _ORDER[:8]] + [out["state_out"], out["output"], x["ssm_idx"], x["num_accepted"]]
-        if family == "dyn":
-            sched = torch.zeros(4, dtype=torch.int32, device="cuda")
-            sched[0] = _first_ticket(c, params)
-            args.append(sched)
-        args += [x["scale"], x["lower_bound"], x["num_slots"], x["num_seqs"]]
-        return compare.Launch(tuple(args), out, keep=x)
 
     def checker_inputs(self, c):
         family, params = _resolve(self.original, c)

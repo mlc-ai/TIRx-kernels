@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0 AND MIT
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""FlashMLA sparse prefill head64 phase 1 decomposed into Tasks; see plan.md."""
+"""FlashMLA sparse prefill head64 phase 1 decomposed into Tasks; see records/flashmla_sparse_prefill_head64_phase1/plan.md."""
 
 import math
 from typing import Any
@@ -602,7 +602,7 @@ def make_kernel(
                     peer_max=W(rowwise_max_buf[peer_index:peer_index+1])
                     own_max=W(rowwise_max_buf[idx_in_warpgroup:idx_in_warpgroup+1])
                     mk.take(launcher,k,owns=exchange+(peer_max,))
-                    # The warp pair's exchanges are barriers inside the softmax Task (plan.md).
+                    # The warp pair's exchanges are barriers inside the softmax Task (records/flashmla_sparse_prefill_head64_phase1/plan.md).
                     txl.ptx.bar.sync(txl.cast(BAR_WG0_WARP02+(warp_idx&1), "uint32"), txl.uint32(64))
                     cur_buf = txl.local_scalar("int32", init=ring_mod3(k))
                     cur_phase = txl.local_scalar("int32", init=ring_phase_parity(k))
@@ -960,7 +960,7 @@ def make_kernel(
                                 o_epi_words[o_word + 3],
                             )
                         if epi_c == 1 and epi_k == (D_V // 4) // 64 - 1:
-                            # Port: every lane's last Tensor Memory loads before the deallocation (plan.md).
+                            # Port: every lane's last Tensor Memory loads before the deallocation (records/flashmla_sparse_prefill_head64_phase1/plan.md).
                             txl.ptx.tcgen05.fence__before_thread_sync()
                         txl.ptx.fence.proxy.async_.shared__cta()
                         txl.ptx.bar.sync(txl.cast(BAR_WG0_SYNC, "uint32"), txl.uint32(128))
@@ -991,7 +991,7 @@ def make_kernel(
                 for store_warp, tensormap, half in ((0, out_part0_tensormap, 0), (1, out_part1_tensormap, 128)):
                     with txl.if_(warp_idx == store_warp), txl.then_():
                         with txl.if_(txl.cuda.elect_sync()), txl.then_():
-                            # Port: the output stores complete before the output returns to the launch (plan.md).
+                            # Port: the output stores complete before the output returns to the launch (records/flashmla_sparse_prefill_head64_phase1/plan.md).
                             txl.ptx.cp.async_.bulk.wait_group(0)
                             for epi_c in range(2):
                                 for epi_k in range((D_V // 4) // 64):
@@ -1059,7 +1059,7 @@ def make_kernel(
                                 source+=(R((kv_part0_tensormap,(0,256),(begin,end))),
                                          R((kv_part1_tensormap,(0,256),(begin,end))))
                         mk.take(launcher,k*384+warp_idx*32+lane_idx,owns=source)
-                        # Port (plan.md): the stage's arm, which the source's MMA thread made before its wait, by the
+                        # Port (records/flashmla_sparse_prefill_head64_phase1/plan.md): the stage's arm, which the source's MMA thread made before its wait, by the
                         # first loader warp before its copies; the MMA only waits (a give and its take belong to
                         # different Tile occurrences).
                         with txl.if_(wg1_warp_idx == 0), txl.then_():
@@ -1198,7 +1198,7 @@ def make_kernel(
 
                             if have_rope:
                                 mk.take(kr_full,k,at=(0,k&1),owns=W(k_rope[0:B_TOPK,0:Q_ROPE_DIM]))
-                                # Port: the loaders' cp.async writes before the MMAs read the stage (plan.md).
+                                # Port: the loaders' cp.async writes before the MMAs read the stage (records/flashmla_sparse_prefill_head64_phase1/plan.md).
                                 txl.ptx.fence.proxy.async_.shared__cta()
                                 mk.take(launcher,k,owns=tm(q_rope_tmem_col,16,R))
                                 txl.ptx.tcgen05.fence__after_thread_sync()

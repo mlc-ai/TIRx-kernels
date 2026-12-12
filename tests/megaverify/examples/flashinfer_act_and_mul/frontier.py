@@ -164,7 +164,7 @@ class FlashinferActAndMul(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/flashinfer_act_and_mul/plan.md).
     defects = (
         Defect('scalar remainder loop re-stores vector outputs (write/write race)', kind='same-value', ptx='8.7.1', control='restore_source_remainder', upstream='racecheck'),
     )
@@ -180,26 +180,8 @@ class FlashinferActAndMul(Example):
             "out_global": np.zeros((tokens, d), dtype=host_dtype),
         }
 
-    def gpu_inputs(self, config):
-        return original.prepare_data(**_config(config))
 
-    def gpu_launch(self, config, data):
-        import torch
 
-        from mvtools import compare
-
-        c = _config(config)
-        output = torch.empty(
-            (int(c["num_tokens"]), int(c["d"])),
-            dtype=original._torch_dtype(str(c["dtype"])),
-            device="cuda",
-        )
-        return compare.Launch((data[0], output), {"out": output}, keep=(data, output))
-
-    def gpu_same(self, got, want):
-        import torch
-
-        torch.testing.assert_close(got.out["out"], want.out["out"], rtol=1e-3, atol=1e-3)
 
 
 EXAMPLE = FlashinferActAndMul()

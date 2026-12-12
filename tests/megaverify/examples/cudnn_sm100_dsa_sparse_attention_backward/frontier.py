@@ -8,6 +8,7 @@ conversion, sink gradient)."""
 
 from __future__ import annotations
 
+import importlib
 import math
 from pathlib import Path
 
@@ -40,7 +41,7 @@ def case(label, *, kernel="bwd", lengths=None, **overrides):
 
 # Upstream on the original: Racecheck reports the K gather over the previous tile's MMA reads ("no async->generic
 # proxy bridge"); at d 576 Synccheck reports the reduce warps' dkv_empty arrival after a generation the MMA never
-# waited (plan.md, change 4). On the marker-erased program Synccheck is clean and Racecheck stops with "analysis
+# waited (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md, change 4). On the marker-erased program Synccheck is clean and Racecheck stops with "analysis
 # incomplete" at the vector atomics (atom.global.add.v4.f32: signal_write_not_recorded).
 _UPSTREAM = {"racecheck": "error", "synccheck": "clean", "racecheck-port": "incomplete", "synccheck-port": "clean"}
 _UPSTREAM_D576 = {**_UPSTREAM, "synccheck": "error"}
@@ -73,7 +74,7 @@ _SMALL_CASES = (
     case("sum_dsink_h32_q257", kernel="sum_dsink", head_dim=576, seqlen_q=257),
 )
 # The original's benchmark per-CTA work (seqlen_kv = seqlen_q, full top-k lengths), with fewer queries: a query is a
-# CTA, and 4096 or 8192 of them are beyond the checker's time limit (plan.md, Known gaps). The longest items (2048:
+# CTA, and 4096 or 8192 of them are beyond the checker's time limit (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md, Known gaps). The longest items (2048:
 # 32 tiles a CTA) at both geometries.
 _LARGE_CASES = (
     case("large_d512_bf16_sq48_skv4096_t2048", seqlen_q=48, seqlen_kv=4096, max_topk=2048, topk_mode="full"),
@@ -136,9 +137,6 @@ def _topk(rng, c, lengths):
     return idxs, count
 
 
-_BWD_FRONTIERS = {c["label"] for c in _SMALL_CASES + _LARGE_CASES + _PRESSURE_CASES if c["kernel"] == "bwd"}
-# The arguments each kernel but the backward writes (its outputs on the GPU).
-_WRITES = {"sum_odo": ("ws",), "convert": ("dkv",), "sum_dsink": ("d_sink",)}
 _ERROR = {"verdict": "error"}
 _D512, _D576, _D576_NOLEN, _D512_NOLEN = ("d512_bf16_len_q4_t192", "d576_bf16_len_q3_t128", "d576_fp16_nolen_q2_t192",
                                          "d512_fp16_nolen_q2_t128")
@@ -168,18 +166,18 @@ def _accepted(fault):
 
 _FAULTS = {
     # ---- the repairs: TMEM fences (PTX 9.3 9.7.17.6.4) ----
-    "mma_no_fence_dkv_a": warned(_repair("the reduce warps loaded the previous generation's columns (plan.md)."), 'W-tcgen'),
-    "mma_no_fence_dkv4": warned(_repair("the reduce warps loaded dKV0, which dKV4 overwrites (plan.md).", _D576), 'W-tcgen'),
-    "compute_no_fence_s": warned(_repair("S was written by the MMA (plan.md)."), 'W-tcgen'),
+    "mma_no_fence_dkv_a": warned(_repair("the reduce warps loaded the previous generation's columns (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md)."), 'W-tcgen'),
+    "mma_no_fence_dkv4": warned(_repair("the reduce warps loaded dKV0, which dKV4 overwrites (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md).", _D576), 'W-tcgen'),
+    "compute_no_fence_s": warned(_repair("S was written by the MMA (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md)."), 'W-tcgen'),
     "compute_no_fence_dp_empty": warned(_repair(
-        "dP's loads are complete; dp_empty hands the columns back to the MMA (plan.md)."), 'W-tcgen'),
-    "compute_no_fence_dq": warned(_repair("dQ was written by the MMA (plan.md)."), 'W-tcgen'),
+        "dP's loads are complete; dp_empty hands the columns back to the MMA (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md)."), 'W-tcgen'),
+    "compute_no_fence_dq": warned(_repair("dQ was written by the MMA (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md)."), 'W-tcgen'),
     "compute_no_fence_dealloc": warned(_repair(
-        "the last dQ loads (d 512) are complete; barriers reach the deallocating warp (plan.md)."), 'W-tcgen'),
+        "the last dQ loads (d 512) are complete; barriers reach the deallocating warp (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md)."), 'W-tcgen'),
     "reduce_no_fence_dkv01_bar": warned(_repair(
-        "the dKV0/1 loads are complete; the barrier hands the columns back to the MMA (plan.md)."), 'W-tcgen'),
+        "the dKV0/1 loads are complete; the barrier hands the columns back to the MMA (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md)."), 'W-tcgen'),
     # ---- the port's wait for the d 576 tail generation (M-gen) ----
-    "no_dkv4_empty_wait": _repair("the stage's previous release, which barrier 7 already orders before (plan.md).",
+    "no_dkv4_empty_wait": _repair("the stage's previous release, which barrier 7 already orders before (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md).",
                                   _D576, _D576_NOLEN),
     # ---- the links ----
     "no_qdo_full_take": _swap("                mk.take(qdo_full_link, 0, at=(0, 0), owns=qdo_smem)\n", ""),
@@ -219,6 +217,10 @@ _FAULTS = {
 
 class CudnnSm100DsaSparseAttentionBackward(Example):
     original, program = original, program
+
+    def gpu_entry(self, case):
+        """The public module, whose run_test the GPU test runs."""
+        return importlib.import_module("tirx_kernels.ported.cudnn.dsa.sparse_attention_backward")
     backend = _OFFLINE_BACKEND
     meta = frozenset(["kernel", "lengths"])
     small = _SMALL_CASES
@@ -228,7 +230,7 @@ class CudnnSm100DsaSparseAttentionBackward(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md, changes 2-3). cuDNN Frontend's
+    # The original's defects the checker found (the port repairs them; records/cudnn_sm100_dsa_sparse_attention_backward/plan.md, changes 2-3). cuDNN Frontend's
     # dsa_bwd_sm100.py has the same code.
     defects = (
         Defect("no tcgen05.fence::after_thread_sync after TMEM handoff synchronization", kind="tcgen05",
@@ -242,15 +244,6 @@ class CudnnSm100DsaSparseAttentionBackward(Example):
     def get_kernel(self, module, case):
         """The kernel MK checks: one of the pipeline's."""
         return module.get_kernel(**self.arguments(case), backend_config=self.backend)[_KERNELS[case["kernel"]]]
-
-    def gpu_kernels(self, case):
-        """(ours, original): the entry's pipeline of four kernels; a frontier of another kernel, that kernel alone
-        (on its checker inputs, ``gpu_inputs``)."""
-        if case.get("kernel", "bwd") != "bwd":
-            return self.kernels(case)
-        args = self.arguments(case)
-        return (self.program.get_kernel(**args, backend_config=self.backend),
-                original.get_kernel(**args, backend_config=self.backend))
 
     def checker_inputs(self, config):
         c = self.arguments(config)
@@ -295,117 +288,8 @@ class CudnnSm100DsaSparseAttentionBackward(Example):
                 "seqlen_q": np.int32(sq), "seqlen_kv": np.int32(skv), "plane": np.int32(plane),
                 "scale": np.float32(1.0 / math.sqrt(d))}
 
-    def gpu_inputs(self, config):
-        """The source's inputs; a backward frontier runs the checker's top-k indices and lengths (``_topk``: the
-        lengths decide each CTA's tiles and zeroed dQ rows, the -1 indices the zero-filled rows), with ``out`` and
-        the LSE from the source's reference forward on them, so the GPU runs what MK checked. A frontier of another
-        kernel runs that kernel's checker inputs (+inf LSE rows, a partial block, workspaces no backward wrote)."""
-        import torch
 
-        from tirx_kernels.ported.cudnn.dsa._sparse_attention_backward import data
 
-        if config.get("kernel", "bwd") != "bwd":
-            return {name: torch.from_numpy(np.ascontiguousarray(a).view(np.uint8)).view(getattr(torch, str(a.dtype)))
-                    .cuda() if isinstance(a, np.ndarray) and a.ndim else a.item()
-                    for name, a in self.checker_inputs(config).items()}
-        c = self.arguments(config)
-        values = data.prepare_data(**c)
-        if config["label"] in _BWD_FRONTIERS:
-            inputs = values["inputs"]
-            idxs, count = _topk(np.random.default_rng(c["seed"]), c, config["lengths"])
-            inputs["topk_idxs"] = torch.from_numpy(idxs).to(inputs["q"].device)
-            if c["has_topk_length"]:
-                inputs["topk_length"] = torch.from_numpy(count).to(inputs["q"].device)
-            out, inputs["lse"] = data.reference_forward(inputs["q"], inputs["kv"], inputs["attn_sink"],
-                                                        inputs["topk_idxs"], inputs["topk_length"],
-                                                        inputs["softmax_scale"])
-            inputs["out"] = out.to(inputs["q"].dtype)
-        return values
-
-    def gpu_launch(self, config, data):
-        """Fresh outputs and workspaces (in red-zoned storage), and the TensorMaps on them, for one launch of the
-        pipeline; ``reset`` zeroes the accumulators as the original's launch closure does. A frontier of another
-        kernel: its checker inputs, the arguments it writes fresh (red-zoned, the checker's initial values)."""
-        import torch
-
-        from mvtools import compare
-        from tirx_kernels.ported.cudnn.dsa._sparse_attention_backward import data as source_data
-
-        zone = 256
-
-        def storage(name, n, dtype):
-            """``n`` elements between two 256-byte red zones (0xA5)."""
-            size = torch.empty(0, dtype=dtype).element_size()
-            pad = zone // size
-            raw = torch.full((n * size + 2 * zone,), 0xA5, dtype=torch.uint8, device="cuda")
-            return raw, raw[zone : zone + n * size].view(dtype)
-
-        if config.get("kernel", "bwd") != "bwd":
-            written = {name: storage(name, data[name].numel(), data[name].dtype) for name in _WRITES[config["kernel"]]}
-
-            def reset_stage():
-                for name, (_, view) in written.items():
-                    view.copy_(data[name])
-
-            reset_stage()
-            args = tuple(written[name][1] if name in written else value for name, value in data.items())
-            return compare.Launch(args, {name: raw for name, (raw, _) in written.items()}, reset=reset_stage,
-                                  keep=(data, None, {name: view for name, (_, view) in written.items()}))
-        inputs, der = data["inputs"], data["derived"]
-        q = inputs["q"]
-        sq, h, d = q.shape
-        dv, skv = der["head_dim_v"], der["seqlen_kv"]
-        plane = h * _round8(sq)
-        dq_raw, dq = storage("dq", sq * h * d, q.dtype)
-        dkv_raw, dkv = storage("dkv", skv * d, q.dtype)
-        sink_raw, d_sink = storage("d_sink", h, torch.float32)
-        lse_raw, ws = storage("ws", 2 * plane, torch.float32)
-        dkv_ws_raw, ws_dkv = storage("ws_dkv", _round8(skv) * _round8(d), torch.float32)
-        maps = source_data.build_tensor_maps(q, inputs["dout"], dq.view(sq, h, d), head_dim=d, head_dim_v=dv,
-                                             num_head=h, seqlen_q=sq, dtype_name=str(q.dtype).rsplit(".", 1)[-1])
-        topk_idxs = inputs["topk_idxs"].reshape(-1)
-        topk_length = inputs["topk_length"].reshape(-1) if inputs["topk_length"] is not None else topk_idxs
-        scale = inputs["softmax_scale"]
-        stages = (
-            (inputs["out"].reshape(-1), inputs["dout"].reshape(-1), inputs["lse"].reshape(-1),
-             inputs["attn_sink"].reshape(-1), ws, sq, plane, -1.0, -math.log2(math.e)),
-            (maps["q"].ptr, maps["do"].ptr, maps["dq"].ptr, inputs["kv"].reshape(-1), dq, ws_dkv, topk_idxs,
-             topk_length, ws, sq, skv, plane, scale),
-            (ws_dkv, dkv, skv),
-            (ws, inputs["attn_sink"].reshape(-1), d_sink, sq, plane),
-        )
-
-        def reset():
-            for tensor in (dkv, d_sink, ws, ws_dkv):
-                tensor.zero_()
-
-        reset()
-        out = {"dq": dq_raw, "dkv": dkv_raw, "d_sink": sink_raw, "ws": lse_raw, "ws_dkv": dkv_ws_raw}
-        return compare.Launch(stages, out, reset=reset, keep=(data, maps, {"dq": dq, "dkv": dkv, "d_sink": d_sink,
-                                                                          "ws": ws, "ws_dkv": ws_dkv}))
-
-    def gpu_same(self, got, want):
-        """Byte for byte, but where the original's own result depends on the order of floating-point atomic adds
-        from several CTAs (plan.md, GPU): the dKV workspace and d_sink within 2^-16 of the field's largest
-        magnitude, dKV (converted from the workspace) within that and one rounding step of its type; the conversion
-        alone (on the checker's workspace) byte for byte. The red zones around every output, byte for byte."""
-        import torch
-
-        ours, theirs = got.keep[2], want.keep[2]
-        for name in want.out:
-            a, b = got.out[name], want.out[name]
-            assert a.shape == b.shape, name
-            for part in (slice(0, 256), slice(-256, None)):
-                assert torch.equal(a[part], b[part]), f"{name}: red zone"
-            a, b = ours[name], theirs[name]
-            if name in ("dq", "ws") or (name == "dkv" and "ws_dkv" not in want.out):
-                assert torch.equal(a.view(torch.uint8), b.view(torch.uint8)), name
-                continue
-            a, b = a.float(), b.float()
-            bound = 2.0**-16 * float(b.abs().max())
-            if name == "dkv":
-                bound = bound + (2.0**-7 if theirs[name].dtype == torch.bfloat16 else 2.0**-10) * b.abs()
-            assert bool(((a - b).abs() <= bound).all()), f"{name}: beyond the original's ordering spread"
 
 
 EXAMPLE = CudnnSm100DsaSparseAttentionBackward()

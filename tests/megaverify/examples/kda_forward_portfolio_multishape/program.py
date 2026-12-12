@@ -4,7 +4,7 @@
 """KDA forward portfolio (original.py), decomposed into MK tasks and links.
 
 The three kernel factories (the packed fused kernel, the split route's front end and chain) are the original's
-bodies with their synchronization declared (plan.md); the host side and the module-level helpers are the
+bodies with their synchronization declared (records/kda_forward_portfolio_multishape/plan.md); the host side and the module-level helpers are the
 original's, imported.
 """
 
@@ -928,7 +928,7 @@ def build_kernel(
                 with txl.if_(warp == 0), txl.then_():
                     tok_fl = irange("st-wait-hand")
                     # The Counter's acquire poll of flags[cta] (target 1) replaces the source's poll; its reset the
-                    # source's plain store (plan.md).
+                    # source's plain store (records/kda_forward_portfolio_multishape/plan.md).
                     mk.take(l_hand, cta, at=(cta, 1), owns=R(hand[cta * (D * D) : (cta + 1) * (D * D)]))
                     iend(tok_fl)
                     txl.cuda.warp_sync()
@@ -1021,7 +1021,7 @@ def build_kernel(
                 with txl.if_(tid == 0), txl.then_():
                     txl.ptx.fence.acq_rel.gpu()
                     # The Counter's release-add of flags[cta + 1] (target 1) replaces the source's release store
-                    # of 1 (plan.md).
+                    # of 1 (records/kda_forward_portfolio_multishape/plan.md).
                     mk.give(l_hand, cta + 1, at=(cta + 1, 1), owns=slot)
 
             def epilogue(c1, tok0, nvalid, h):
@@ -2713,7 +2713,7 @@ def make_front(H: int, *, backend_config=None):
                     mk.take(launcher, li, owns=W(s_kt.buf[li & 3, 0 : keep_hi(li < 4, 0, C)]))
                     # Port difference (MK only): the fence that follows the m_w1 wait below also orders the reads
                     # of the raw Q/K stage before the TMA rewrites it (PTX 9.7.9.26.2), but MK counts a lane's
-                    # proxy fence only before its next wait (plan.md); the same fence before the wait.
+                    # proxy fence only before its next wait (records/kda_forward_portfolio_multishape/plan.md); the same fence before the wait.
                     txl.ptx[FENCE_ASYNC]()
                     with txl.if_(li >= 4), txl.then_():
                         mk.take(l_w1, li - 4, at=(li & 3, ((li - 4) >> 2) & 1), owns=kt_slot)

@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0 AND MIT
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""DeepGEMM SM100 FP4 MQA logits decomposed into Tasks; see plan.md."""
+"""DeepGEMM SM100 FP4 MQA logits decomposed into Tasks; see records/deepgemm_sm100_fp4_mqa_logits/plan.md."""
 
 import tirx_kernels.tirx_lite as txl
 
@@ -699,7 +699,7 @@ def get_kernel(*, backend_config=None, **kwargs: Any):
                                 if pending is not None:
                                     store_row(*pending)
                                 if q_inner_i == block_q - 1:
-                                    # Port: the accumulator's loads are ordered before the arrive (plan.md).
+                                    # Port: the accumulator's loads are ordered before the arrive (records/deepgemm_sm100_fp4_mqa_logits/plan.md).
                                     txl.ptx.tcgen05.fence__before_thread_sync()
                                     mk.give(tm_empty, tmem_state.stage + num_tmem_stages * (tmem_state.phase), at=(tmem_state.stage, tmem_state.phase), owns=accum_stage(tmem_state.stage))
                                 result_f32 = _weighted_relu_reduce(
@@ -711,7 +711,7 @@ def get_kernel(*, backend_config=None, **kwargs: Any):
                                 if config.compressed_logits:
                                     # Port: a compressed row is stored after the next row's loads. The store's
                                     # range guard keeps it, and the release after it, ahead of that row's
-                                    # reduction (plan.md).
+                                    # reduction (records/deepgemm_sm100_fp4_mqa_logits/plan.md).
                                     pending = (q_inner_i, result)
                                 else:
                                     store_row(q_inner_i, result)

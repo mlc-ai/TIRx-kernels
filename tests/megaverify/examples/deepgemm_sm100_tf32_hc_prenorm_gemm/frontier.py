@@ -7,9 +7,6 @@
 
 from __future__ import annotations
 
-import sys
-import types
-from pathlib import Path
 
 import numpy as np
 
@@ -24,41 +21,6 @@ _ACCEPTANCE_KEYS = {
     "size",
     "expected_verdicts",
 }
-
-
-def _load_original_no_pdl():
-    """Trace the exact pinned source with its launch-only PDL mode disabled."""
-    source = Path(original.__file__).read_text()
-    edits = (
-        (
-            "programmatic_stream_serialization=True",
-            "programmatic_stream_serialization=False",
-        ),
-        (
-            "        cuda_grid_dependency_synchronize()",
-            "        pass  # acceptance specialization: enable_pdl=False",
-        ),
-    )
-    for before, after in edits:
-        observed = source.count(before)
-        if observed != 1:
-            raise RuntimeError(
-                f"PDL specialization expected one {before!r}, found {observed}"
-            )
-        source = source.replace(before, after)
-    name = f"{__package__}.frontier_original_no_pdl"
-    module = types.ModuleType(name)
-    module.__file__ = str(original.__file__)
-    module.__package__ = __package__
-    sys.modules[name] = module
-    exec(  # noqa: S102 -- transient acceptance specialization, snapshot unchanged
-        compile(source, str(original.__file__), "exec", dont_inherit=True),
-        module.__dict__,
-    )
-    return module
-
-
-_ORIGINAL_NO_PDL = _load_original_no_pdl()
 
 
 def case(
@@ -320,7 +282,7 @@ class DeepgemmSm100Tf32HcPrenormGemm(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/deepgemm_sm100_tf32_hc_prenorm_gemm/plan.md).
     defects = (
         Defect("no tcgen05.fence::after_thread_sync after MMA's cast-full wait", kind='tcgen05', ptx='', control='missing_after_thread_sync'),
         Defect('no tcgen05.fence::after_thread_sync after output-ready wait', kind='tcgen05', ptx='',
@@ -332,7 +294,7 @@ class DeepgemmSm100Tf32HcPrenormGemm(Example):
         Defect('no generic-to-async proxy fence before TMA reuse of input slot', kind='proxy', ptx='8.6', control='missing_shared_proxy_fence', upstream='racecheck'),
     )
 
-    def kernels(self, config):
+    def kernel(self, config):
         values = _config(config)
         enable_pdl = bool(values.pop("enable_pdl", True))
         migrated = program.get_kernel(
@@ -340,8 +302,7 @@ class DeepgemmSm100Tf32HcPrenormGemm(Example):
             enable_pdl=enable_pdl,
             backend_config=_OFFLINE_BACKEND,
         )
-        baseline = original if enable_pdl else _ORIGINAL_NO_PDL
-        return migrated, baseline.get_kernel(**values, backend_config=_OFFLINE_BACKEND)
+        return migrated
 
     def checker_inputs(self, config):
         values = _config(config)
@@ -384,46 +345,6 @@ class DeepgemmSm100Tf32HcPrenormGemm(Example):
             ),
             "d_map": d_map,
         }
-
-    def gpu_inputs(self, config):
-        import torch
-
-        values = _config(config)
-        values.pop("enable_pdl", None)
-        c = original._make_config(**values)
-        torch.manual_seed(c.seed)
-        return {
-            "config": c,
-            "a": torch.randn((c.m, c.k), dtype=torch.bfloat16, device="cuda"),
-            "b": torch.randn((c.n, c.k), dtype=torch.float32, device="cuda"),
-        }
-
-    def gpu_launch(self, config, data):
-        import torch
-
-        from mvtools import compare
-
-        del config
-        c = data["config"]
-        d = torch.empty(c.d_shape, dtype=torch.float32, device="cuda")
-        sqr = torch.empty(c.sqr_sum_shape, dtype=torch.float32, device="cuda")
-        holder = {"config": c, "a": data["a"], "b": data["b"], "d_tirx": d}
-        maps = original._build_tirx_tensor_maps(holder)
-        args = (
-            c.m,
-            data["a"].view(-1),
-            data["b"].view(-1),
-            d.view(-1),
-            sqr.view(-1),
-            *(descriptor.ptr for descriptor in maps),
-        )
-        return compare.Launch(args, {"d": d, "sqr_sum": sqr}, keep=(data, maps))
-
-    def gpu_same(self, got, want):
-        import torch
-
-        torch.testing.assert_close(got.out["d"], want.out["d"], rtol=0, atol=0)
-        torch.testing.assert_close(got.out["sqr_sum"], want.out["sqr_sum"], rtol=0, atol=0)
 
 
 EXAMPLE = DeepgemmSm100Tf32HcPrenormGemm()

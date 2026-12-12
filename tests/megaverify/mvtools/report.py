@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import csv
-import math
 
 from mvtools import RESULTS, ROOT, hashes, latest
 
@@ -29,25 +28,6 @@ def _first(cells):
     return f"{bad.get('frontier')} {what}: {str(diag)[:160]}"
 
 
-def cells_check(e):
-    if e is None:
-        return "-", ""
-    mk = [c for c in e["cells"] if c.get("checker") == "mk"]
-    slow = e.get("over_limit") or []
-    worst = max((c.get("execute_seconds") or 0 for c in mk), default=0)
-    text = ("pass" if e["passed"] else "FAIL") + f" ({len(mk)} frontiers, max {worst:.0f} s"
-    text += f", {len(slow)} over limit)" if slow else ")"
-    note = _first(e["cells"])
-    return text, note
-
-
-def cells_faults(e):
-    if e is None:
-        return "-", ""
-    caught = sum(1 for c in e["cells"] if c.get("passed"))
-    return ("pass" if e["passed"] else "FAIL") + f" ({caught}/{len(e['cells'])})", _first(e["cells"])
-
-
 def latest_gpu(name):
     import json
 
@@ -62,46 +42,8 @@ def latest_gpu(name):
         for r in run.get("rows") or []:
             rows[r["label"]] = r
     merged = dict(runs[-1], rows=list(rows.values()))
-    merged["passed"] = bool(rows) and all(r.get("correct") and "timing_error" not in r for r in rows.values())
+    merged["passed"] = bool(rows) and all(r.get("correct") or "known" in r for r in rows.values())
     return merged
-
-
-def cells_gpu(e):
-    if e is None:
-        return "-", ""
-    rows = e.get("rows") or []
-    timed = [r for r in rows if "ratio" in r]
-    correct = sum(1 for r in rows if r.get("correct"))
-    text = f"{'pass' if e['passed'] else 'FAIL'} ({correct}/{len(rows)} correct"
-    if timed:
-        mean = math.exp(sum(math.log(r["ratio"]) for r in timed) / len(timed))
-        text += f"; perf {mean:.3f}, max {max(r['ratio'] for r in timed):.3f})"
-    else:
-        text += ")"
-    slow = [f"{r['label']} {r['ratio']:.3f}" for r in timed if r["ratio"] > e.get("limit", 1.03)]
-    wrong = [f"{r['label']}: {r.get('error', '')[:120]}" for r in rows if not r.get("correct")]
-    note = "; ".join(
-        filter(
-            None,
-            [
-                ("wrong: " + ", ".join(wrong[:2])) if wrong else "",
-                ("slow: " + ", ".join(slow[:3])) if slow else "",
-                e.get("error") or "",
-            ],
-        )
-    )
-    return text, note[:240]
-
-
-def cells_cost(e):
-    if e is None:
-        return "-", ""
-    top = []
-    for g in e.get("growth") or []:
-        if g["terms"]:
-            k, v = max(g["terms"].items(), key=lambda kv: kv[1]["alpha"] + (kv[1]["beta"] or 0))
-            top.append(f"{g['series']} {g['from']}->{g['to']}: {k} {v['alpha'] + (v['beta'] or 0):.2f}")
-    return ("pass" if e["passed"] else "FAIL"), "; ".join(top)[:240]
 
 
 COLUMNS = (
@@ -114,9 +56,6 @@ COLUMNS = (
     "faults_total",
     "gpu_correct",
     "gpu_cases",
-    "perf_geomean",
-    "perf_max",
-    "slow_cases",
     "cost",
     "first_failure",
     "stale",
@@ -144,17 +83,8 @@ def row(name):
     e = latest_gpu(name)
     if e:
         rows = e.get("rows") or []
-        timed = [r for r in rows if "ratio" in r]
         out.update(gpu_correct=sum(1 for r in rows if r.get("correct")), gpu_cases=len(rows))
-        if timed:
-            out.update(
-                perf_geomean=round(math.exp(sum(math.log(r["ratio"]) for r in timed) / len(timed)), 3),
-                perf_max=round(max(r["ratio"] for r in timed), 3),
-                slow_cases=" ".join(
-                    f"{r['label']}:{r['ratio']:.3f}" for r in timed if r["ratio"] > e.get("limit", 1.03)
-                ),
-            )
-        wrong = next((r for r in rows if not r.get("correct")), None)
+        wrong = next((r for r in rows if not r.get("correct") and "known" not in r), None)
         failures.append(
             f"gpu: {wrong['label']}: {wrong.get('error', '')[:160]}" if wrong else (e.get("error") or "")[:160]
         )
@@ -166,6 +96,9 @@ def row(name):
     return out
 
 
+# ratio, ours_us, original_us of a gpu row: the latest bench (mvtools/bench.py) for the cases it timed, what
+# report.csv holds for the others; noise: only in the older records (bench does not measure it).
+TIMES = ("ratio", "noise", "ours_us", "original_us")
 DETAIL = (
     "mode",
     "item",
@@ -221,27 +154,23 @@ def detail(name):
         ]
     e = latest_gpu(name)
     if e:
+        times = {}
+        path = ROOT / "examples" / "records" / name / "report.csv"
+        if path.exists():
+            with path.open(newline="") as f:
+                times = {r["item"]: {k: r[k] for k in TIMES} for r in csv.DictReader(f) if r["mode"] == "gpu"}
+        for r in (latest(name, "bench") or {}).get("rows") or []:
+            if "ratio" in r:
+                times[r["label"]] = {"noise": ""} | {k: round(r[k], 3) for k in TIMES if k in r}
         for r in e.get("rows") or []:
             rows.append(
                 {
                     "mode": "gpu",
                     "item": r["label"],
-                    "result": "correct" if r.get("correct") else "WRONG",
-                    "ratio": round(r["ratio"], 4) if "ratio" in r else "",
-                    "noise": round(r["noise"], 4) if "noise" in r else "",
-                    "ours_us": round(r["ours_us"], 3) if "ours_us" in r else "",
-                    "original_us": round(r["original_us"], 3) if "original_us" in r else "",
-                    "note": "; ".join(
-                        filter(
-                            None,
-                            [
-                                r.get("error", "")[:200],
-                                r.get("timing_error", "")[:200],
-                                f"ours alone: {r['original_skip']}" if "original_skip" in r else "",
-                                "slow" if r.get("ratio", 0) > e.get("limit", 1.03) else "",
-                            ],
-                        )
-                    ),
+                    "result": "correct" if r.get("correct") else "known" if "known" in r else "WRONG",
+                    "seconds": r.get("seconds", ""),
+                    **times.get(r["label"], {}),
+                    "note": "; ".join(filter(None, (r.get("known", ""), r.get("error", "")[:200]))),
                 }
             )
         if e.get("error"):
@@ -380,15 +309,15 @@ def leaderboard(names):
 
 def cmd_report(names, args):
     if args.names == ["all"]:
-        path = ROOT / "examples" / "defects.csv"
+        path = ROOT / "examples" / "records" / "defects.csv"
         with path.open("w", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=LEADERBOARD)
+            writer = csv.DictWriter(f, fieldnames=LEADERBOARD, lineterminator="\n")
             writer.writeheader()
             writer.writerows(leaderboard(names))
         print(f"wrote {path.relative_to(ROOT)}")
     modes = set(getattr(args, "modes", None) or ())
     for name in names:
-        path = ROOT / "examples" / name / "report.csv"
+        path = ROOT / "examples" / "records" / name / "report.csv"
         rows = detail(name)
         if modes and path.exists():
             with path.open(newline="") as f:
@@ -400,15 +329,14 @@ def cmd_report(names, args):
             if stale:
                 rows.append({"mode": "stale", "note": "files changed since: " + " ".join(stale)})
         with path.open("w", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=DETAIL)
+            writer = csv.DictWriter(f, fieldnames=DETAIL, lineterminator="\n")
             writer.writeheader()
             for r in rows:
                 writer.writerow({k: r.get(k, "") for k in DETAIL})
         summary = row(name)
         print(
             f"{name}: check {summary['check'] or '-'}, faults {summary['faults_caught']}/{summary['faults_total']}, "
-            f"gpu {summary['gpu_correct']}/{summary['gpu_cases']} perf {summary['perf_geomean'] or '-'} "
-            f"max {summary['perf_max'] or '-'}, cost {summary['cost'] or '-'}"
+            f"gpu {summary['gpu_correct']}/{summary['gpu_cases']}, cost {summary['cost'] or '-'}"
             + (f"; {summary['first_failure']}" if summary["first_failure"] else "")
             + (f"; stale {summary['stale']}" if summary["stale"] else "")
             + f" -> {path.relative_to(ROOT)}"

@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""Annotated q16 two-tile route of the MSA sparse decode (see plan.md).
+"""Annotated q16 two-tile route of the MSA sparse decode (see records/msa_decode_multishape/plan.md).
 
 The device code is the pinned original's ``_build_q16_twotile_factory`` and
 ``setup_q16_twotile`` with task/link annotations and the four synchronization
-changes of plan.md; the other routes of ``original.py`` are not ported.
+changes of records/msa_decode_multishape/plan.md; the other routes of ``original.py`` are not ported.
 """
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
@@ -1310,7 +1310,7 @@ def _build_q16_twotile_factory(*, backend_config=None):
                         do_stage = txl.local_scalar("int32", init=1)
                         if SPLIT:
                             # The split merge leaves the softmax Task: its relay is a rendezvous of the warpgroup's four
-                            # softmax warps, cut into the merge Tasks before and after it (`merge`, `merge_after`, plan.md).
+                            # softmax warps, cut into the merge Tasks before and after it (`merge`, `merge_after`, records/msa_decode_multishape/plan.md).
                             sm_task[0].__exit__(None, None, None)
                             with txl.if_(split_x != 0), txl.then_():
                                 ctl_base = (s_x * 2 + wg_id) * 2

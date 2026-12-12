@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""FlashInfer RMSNorm/FP4 quantization decomposed into Tasks; see plan.md."""
+"""FlashInfer RMSNorm/FP4 quantization decomposed into Tasks; see records/flashinfer_rmsnorm_fp4quant/plan.md."""
 
 from typing import Any
 

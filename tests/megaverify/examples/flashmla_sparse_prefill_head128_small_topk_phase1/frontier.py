@@ -26,7 +26,7 @@ _META = {"label", "series", "size", "expected_verdicts", "upstream_not_run",
 
 
 def _load_original_no_pdl():
-    """The pinned source with its launch-only PDL attribute off (original.py stays unchanged; plan.md)."""
+    """The pinned source with its launch-only PDL attribute off (original.py stays unchanged; records/flashmla_sparse_prefill_head128_small_topk_phase1/plan.md)."""
     source = Path(original.__file__).read_text()
     before, after = "programmatic_stream_serialization=True", "programmatic_stream_serialization=False"
     if source.count(before) != 1:
@@ -106,7 +106,7 @@ _FAULTS = {
         {"persistent_sq4_topk320_sms2": {"verdict": "error"}}), 'W-tcgen'),
     # Warp 0 deallocates where the source does, before any synchronization with the peer CTA (the original).
     "dealloc_before_cluster_sync": Fault(
-        """            # Port: the deallocation moves after the final cluster_sync (plan.md).
+        """            # Port: the deallocation moves after the final cluster_sync (records/flashmla_sparse_prefill_head128_small_topk_phase1/plan.md).
 """,
         """            with txl.if_(warp_idx == 0), txl.then_():
                 txl.ptx["tcgen05.dealloc.cta_group::2.sync.aligned.b32"](
@@ -187,7 +187,7 @@ class FlashmlaSparsePrefillHead128SmallTopkPhase1(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/flashmla_sparse_prefill_head128_small_topk_phase1/plan.md).
     defects = (
         Defect("CTA 1 arrives on CTA 0's p_empty at CTA scope", kind="scope", ptx="8.7.1",
                control=None),
@@ -205,12 +205,11 @@ class FlashmlaSparsePrefillHead128SmallTopkPhase1(Example):
                ptx="9.7.17.7.1", control="dealloc_before_cluster_sync"),
     )
 
-    def kernels(self, config):
+    def kernel(self, config):
         values = _config(config)
         enable_pdl = bool(values.pop("enable_pdl", True))
         migrated = self.program.get_kernel(**values, enable_pdl=enable_pdl, backend_config=self.backend)
-        baseline = original if enable_pdl else _ORIGINAL_NO_PDL
-        return migrated, baseline.get_kernel(**values, backend_config=self.backend)
+        return migrated
 
     def get_kernel(self, module, case):
         values = _config(case)
@@ -270,33 +269,7 @@ class FlashmlaSparsePrefillHead128SmallTopkPhase1(Example):
             "lse": np.zeros((c.s_q, c.h_q), np.float32),
         }
 
-    def gpu_inputs(self, config):
-        """The original's operands; a frontier (checker or pressure case) runs the checker's Q, KV and indices
-        (with the frontier's row strides), sink and lengths: the lengths and the index patterns decide the block
-        loop, the invalid rows and the rescale."""
-        import torch
 
-        values = _config(config)
-        values.pop("enable_pdl", None)
-        data = original.prepare_data(**values)
-        if config["label"] in {c["label"] for c in self.CHECKER_CASES + self.PRESSURE_CASES}:
-            x = self.checker_inputs(config)
-            for name in ("q", "kv", "indices", "attn_sink", "topk_length"):
-                array = x[name]
-                tensor = (torch.from_numpy(array.view(np.uint16)).view(torch.bfloat16)
-                          if array.dtype == ml_dtypes.bfloat16 else torch.from_numpy(array))
-                data[name] = tensor.to(data["q"].device)
-        return data
-
-    def gpu_launch(self, config, data):
-        import torch
-
-        from mvtools import compare
-
-        own = dict(data)
-        for name in ("out", "max_logits", "lse"):
-            own[name] = torch.full_like(data[name], float("nan"))
-        return compare.Launch(original._tirx_args(own), {n: own[n] for n in ("out", "max_logits", "lse")}, keep=own)
 
 
 EXAMPLE = FlashmlaSparsePrefillHead128SmallTopkPhase1()

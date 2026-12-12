@@ -89,7 +89,6 @@ def _params(c):
 # the stores.
 _GPU_ONLY = covering(original.CONFIGS, pairs=("seq_len", "seq_len_kv", "disable_cp"),
                      covered=_CHECKER_CASES + _PRESSURE_CASES + _GPU_BENCH_CASES, view=_params)
-_FRONTIER_LABELS = {c["label"] for c in _CHECKER_CASES + _PRESSURE_CASES}
 
 
 def _config(config):
@@ -159,7 +158,7 @@ class DeepgemmSm100Fp8MqaLogits(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/deepgemm_sm100_fp8_mqa_logits/plan.md).
     defects = (
         Defect('no tcgen05 fences on TMEM handoffs (tmem_full/tmem_empty)', kind='tcgen05', ptx='9.7.17.6.4', control='no_accumulator_fence'),
     )
@@ -201,29 +200,6 @@ class DeepgemmSm100Fp8MqaLogits(Example):
 
     def checker_options(self, config):
         return {"num_sm": config["num_sms"]}
-
-    def gpu_inputs(self, config):
-        """The original's inputs; a frontier (checker or pressure case) takes the key ranges MK checked."""
-        import torch
-
-        data = original.prepare_data(**_config(config))
-        if config["label"] in _FRONTIER_LABELS:
-            start, end = _rows(config)
-            data["cu_seq_len_k_start"].copy_(torch.from_numpy(start))
-            data["cu_seq_len_k_end"].copy_(torch.from_numpy(end))
-            data["max_seqlen_k"] = int((end - start).max()) if config["compressed_logits"] else 0
-        return data
-
-    def gpu_launch(self, config, data):
-        from mvtools import compare
-
-        spec = data["config"]
-        maps = original._build_tirx_tensor_maps(data)
-        logits = original._allocate_logits(spec, data["max_seqlen_k"])
-        args = (spec.seq_len, spec.seq_len_kv, data["max_seqlen_k"], spec.aligned_seq_len // spec.block_q,
-                logits.stride(0), data["cu_seq_len_k_start"].view(-1), data["cu_seq_len_k_end"].view(-1),
-                logits.view(-1), *(m.ptr for m in maps))
-        return compare.Launch(args, {"logits": logits}, keep=(data, maps, logits))
 
 
 EXAMPLE = DeepgemmSm100Fp8MqaLogits()

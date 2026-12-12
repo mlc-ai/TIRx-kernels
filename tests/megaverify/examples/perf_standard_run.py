@@ -31,7 +31,7 @@ def _one(port, label, workers):
 
     spec = example.load(port)
     case = next(c for c in spec.CHECKER_CASES + spec.PRESSURE_CASES if c["label"] == label)
-    kernel, options = spec.kernels(case)[0], spec.checker_options(case)
+    kernel, options = spec.kernel(case), spec.checker_options(case)
     inputs = spec.checker_inputs(case)
     start = time.perf_counter()
     report = check(kernel, inputs, max_workers=workers, **options)

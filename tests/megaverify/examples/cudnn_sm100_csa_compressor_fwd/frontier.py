@@ -115,24 +115,7 @@ class CudnnSm100CsaCompressorFwd(Example):
             "n_seq": np.int32(len(seq_lens)),
         }
 
-    def gpu_inputs(self, config):
-        return original.prepare_data(**_config(config))
 
-    def gpu_launch(self, config, data):
-        import torch
-
-        from mvtools import compare
-
-        # The original's guard puts `out` 32 bytes into its backing; tvm-tirx 0.1.0 requires 64-byte-aligned tensor
-        # arguments, so the guard here is 64 bytes on each side.
-        guard = 32
-        n = data["nb_total"] * data["head_dim"]
-        backing = torch.full((n + 2 * guard,), data["guard_value"], dtype=torch.bfloat16, device=data["kv"].device)
-        out = backing[guard : guard + n]
-        args = (data["kv"], data["score"], data["ape"], data["cu_seqlens"], data["cu_seqlens_comp"], out,
-                data["nb_total"], data["n_seq"])
-        # No output block (nb_total 0): the original's host launches nothing (original._launch); the guard stays.
-        return compare.Launch(args, {"out": backing}, keep=(data, backing, out), skip=data["nb_total"] == 0)
 
 
 EXAMPLE = CudnnSm100CsaCompressorFwd()

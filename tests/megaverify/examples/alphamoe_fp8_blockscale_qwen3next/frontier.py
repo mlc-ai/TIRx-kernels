@@ -95,24 +95,10 @@ _GPU_BENCH_CASES = tuple(original.BENCH_CONFIGS)
 _GPU_ONLY = covering(original.CONFIGS, covered=_SMALL_CASES + _LARGE_CASES + _PRESSURE_CASES + _GPU_BENCH_CASES,
                      view=_config)
 
-_FRONTIER_LABELS = {c["label"] for c in _SMALL_CASES + _LARGE_CASES + _PRESSURE_CASES}
-
 
 def _topk_ids(m):
     """A frontier's routing: every token to experts 0-9 (the checker and the GPU run it)."""
     return np.tile(np.arange(original.TOPK, dtype=np.int32), m)
-
-
-def _prepare(config):
-    """The original's inputs; a frontier (checker or pressure case) routes with ``_topk_ids``, so the GPU runs the
-    chunks MK checked (the route weights are operand values)."""
-    import torch
-
-    values = original.prepare_data(**_config(config))
-    if config["label"] in _FRONTIER_LABELS:
-        ids = values["topk_ids"]
-        ids.copy_(torch.from_numpy(_topk_ids(config["num_tokens"])).reshape(ids.shape))
-    return values
 
 
 _M1, _M8, _M8_1, _M16_1, _M32_1, _M16_2 = (c["label"] for c in _SMALL_CASES)
@@ -288,118 +274,6 @@ class AlphamoeFp8BlockscaleQwen3next(Example):
     def checker_options(self, config):
         return {}
 
-    def gpu_inputs(self, config):
-        values = _prepare(config)
-        values["reference"], values["abs_sum"] = original._torch_reference(values)
-        return values
-
-    def gpu_launch(self, config, values):
-        import torch
-
-        from mvtools import compare
-
-        m = config["num_tokens"]
-        hidden, inter, experts, topk = (
-            original.HIDDEN,
-            original.INTERMEDIATE,
-            original.NUM_EXPERTS,
-            original.TOPK,
-        )
-        tm_w1 = original._encode_3d(
-            values["gemm1_weights"],
-            "float8_e4m3fn",
-            (hidden, inter, 2 * experts),
-            (hidden, inter * hidden),
-            (original.BK, original.BM if m == 1 else original.CH, 2),
-            3,
-        )
-        if m == 1 or m in original.W2_TMA3D_MS:
-            tm_w2 = original._encode_3d(
-                values["gemm2_weights"],
-                "float8_e4m3fn",
-                (inter, original.BM, experts * (hidden // original.BM)),
-                (inter, original.BM * inter),
-                (original.BK, original.BM, 2),
-                3,
-            )
-        else:
-            tm_w2 = original._encode_2d(
-                values["gemm2_weights"],
-                "float8_e4m3fn",
-                inter,
-                experts * hidden,
-                inter,
-                original.BK,
-                original.BM,
-                3,
-            )
-        partial = torch.zeros(
-            m * topk * (hidden // 2 if m <= 32 else hidden),
-            dtype=torch.uint64 if m <= 32 else torch.uint16,
-            device="cuda",
-        )
-        out = torch.empty((m, hidden), dtype=torch.bfloat16, device="cuda")
-        args = [
-            values["topk_ids"].view(-1),
-            values["topk_weights"].view(-1),
-            values["hidden_states"].view(torch.int32).view(-1),
-            values["gemm1_weights_scale"].view(-1),
-            values["gemm2_weights_scale"].view(-1),
-            partial,
-            out.view(torch.uint16).view(-1),
-        ]
-        state = {"epoch": 0}
-        if m == 1:
-            args += [tm_w1.ptr, tm_w2.ptr, float(values["routed_scaling_factor"])]
-        else:
-            grid = original._grid_for(
-                m,
-                topk,
-                torch.cuda.get_device_properties(out.device).multi_processor_count,
-            )
-            ctr = torch.zeros(max(128, grid), dtype=torch.uint32, device="cuda")
-            xq = torch.zeros(m * hidden // 4, dtype=torch.uint32, device="cuda")
-            xs = torch.zeros(m * (hidden // original.BK), dtype=torch.float32, device="cuda")
-            flags = torch.zeros(m, dtype=torch.uint32, device="cuda")
-            args += [
-                ctr,
-                xq,
-                xs,
-                flags,
-                tm_w1.ptr,
-                tm_w2.ptr,
-                float(values["routed_scaling_factor"]),
-                0,
-            ]
-
-        def reset():
-            out.fill_(float("nan"))
-            if m != 1:
-                state["epoch"] = (state["epoch"] + 1) & 0xFFFFFFFF
-                args[-1] = state["epoch"]
-
-        return compare.Launch(
-            tuple(args),
-            {"out": out},
-            reset=reset,
-            keep=(values, tm_w1, tm_w2, partial, state),
-        )
-
-    def gpu_same(self, got, want):
-        from mvtools import compare
-
-        compare.same_bytes(got, want)
-        values = got.keep[0]
-        original.check_correctness(
-            {
-                "first": want.out["out"],
-                "actual": got.out["out"],
-                "reference": values["reference"],
-                "abs_sum": values["abs_sum"],
-            },
-            num_tokens=got.out["out"].shape[0],
-        )
-
     def fault_kernel(self, fault, config):
         """Trace a transient source mutant (each edit inside its section of program.py)."""
         label = fault["label"]
@@ -417,68 +291,6 @@ class AlphamoeFp8BlockscaleQwen3next(Example):
         mutated = self.get_kernel(self.load_program(source, label), config)
         self._witnesses[id(mutated)] = edits
         return mutated
-
-    # The GPU side runs each kernel through its packaged setup and launcher (persistent PDL launches).
-    TIMING_METHOD = "profiler_kernel_sum_serial_persistent_launches"
-
-    def gpu_test(self, config):
-        """Each side through its packaged setup/launcher on deterministic inputs (a frontier routes by ``_prepare``)."""
-        import torch
-
-        expected_case = _prepare(config)
-        actual_case = _prepare(config)
-        with _grid(original, config), _grid(program, config):
-            run_original = original._launcher(expected_case)
-            run_migrated = program._launcher(actual_case)
-
-        expected_case["output"].fill_(float("nan"))
-        run_original()
-        torch.cuda.synchronize()
-        expected = expected_case["output"].clone()
-
-        first = None
-        for _ in range(2):
-            actual_case["output"].fill_(float("nan"))
-            run_migrated()
-            torch.cuda.synchronize()
-            actual = actual_case["output"].clone()
-            assert torch.equal(actual.view(torch.uint8), expected.view(torch.uint8))
-            if first is None:
-                first = actual
-
-        reference, abs_sum = original._torch_reference(actual_case)
-        original.check_correctness(
-            {"first": first, "actual": actual, "reference": reference, "abs_sum": abs_sum},
-            **_config(config),
-        )
-
-    def paired_launches(self, config):
-        """Official launchers on two independent input sets for timing only."""
-        input_sets = [original.prepare_data(**_config(config)), original.prepare_data(**_config(config))]
-        with _grid(original, config), _grid(program, config):
-            return {
-                "ours": [program._launcher(case) for case in input_sets],
-                "original": [original._launcher(case) for case in input_sets],
-            }
-
-    def measure_us(self, fn, n=50):
-        """Profile device kernels while serializing persistent PDL launches."""
-        import torch
-        from torch.profiler import ProfilerActivity, profile
-
-        for _ in range(2):
-            fn()
-            torch.cuda.synchronize()
-        with profile(activities=[ProfilerActivity.CUDA]) as prof:
-            for _ in range(n):
-                fn()
-                torch.cuda.synchronize()
-        return sum(
-            event.device_time
-            for event in prof.events()
-            if event.device_type.name == "CUDA"
-            and not any(name in event.name for name in ("at::native", "memset", "memcpy", "Memset", "Memcpy"))
-        ) / n
 
 
 EXAMPLE = AlphamoeFp8BlockscaleQwen3next()

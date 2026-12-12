@@ -733,7 +733,7 @@ def _make_gdn_decode_bf16_ilp4(
                 with mk.task("publish_prefetch", (pass_index, tid)):
                     mk.take(launcher, 5000 + pass_index, owns=written)
                     mk.give(prefetch_ready, pass_index, at=(0,), owns=written)
-                # The CTA barrier's acquire: a give and its take belong to different Tiles (plan.md).
+                # The CTA barrier's acquire: a give and its take belong to different Tiles (records/flashinfer_gdn_decode_bf16_ilp4/plan.md).
                 with mk.task("acquire_prefetch", (pass_index, tid)):
                     mk.take(prefetch_ready, pass_index, at=(0,), owns=tuple(reads))
                     mk.give(launcher, 5000 + pass_index, owns=tuple(reads))

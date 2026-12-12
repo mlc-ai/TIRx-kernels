@@ -25,7 +25,7 @@ def case(label, tokens, num_ctas, seed=0, routing=None):
 
 # Marker erasure is not the source: the accepted port repairs the cluster-scope
 # task-record, scale and accumulator handoffs and the grid-barrier details
-# listed in plan.md.
+# listed in records/moe_fp8/plan.md.
 
 # The port releases with mk's ``fence.release.sync_restrict::shared::cta.cluster`` helper, which upstream NumSim
 # does not parse (its PTX table has no such row): the marker-erased program is incomplete upstream.
@@ -76,7 +76,6 @@ def _logits(config):
     return logits
 
 
-_FRONTIER_LABELS = {c["label"] for c in _CHECKER_CASES + _PRESSURE_CASES}
 
 
 def _config(case):
@@ -98,7 +97,7 @@ def _without(old, frontiers, new="", pattern=None):
 
 
 _FAULTS = {
-    # ---- the repairs undone (plan.md, "Where the split differs", change 5: first-use global proxy fences) ----
+    # ---- the repairs undone (records/moe_fp8/plan.md, "Where the split differs", change 5: first-use global proxy fences) ----
     # record_peer at the original's CTA scope on both sides (the original's arrive is .release.cluster; W-scope).
     "record_peer_cta_scope": Fault(
         'record_peer = mk.link(mk.contracts.Mbarrier, task_full, remote=1, scope="cluster")',
@@ -192,7 +191,7 @@ class MoeFp8(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/moe_fp8/plan.md).
     defects = (
         Defect('record_peer cross-CTA mbarrier wait at CTA scope', kind='scope', ptx='8.8', control='record_peer_cta_scope'),
         Defect('record_free remote arrive on leader task_empty at CTA scope', kind='scope', ptx='8.8', control=None),
@@ -270,26 +269,7 @@ class MoeFp8(Example):
     def checker_options(self, config):
         return {}
 
-    def gpu_inputs(self, config):
-        """The original's inputs; a frontier (checker or pressure case) routes with the checker's logits, so the GPU
-        runs the routing MK checked (any logits are a valid input)."""
-        import torch
 
-        values = original.prepare_data(**_config(config))
-        if config["label"] in _FRONTIER_LABELS:
-            logits = values["routing_logits"]
-            logits.copy_(torch.from_numpy(_logits(config)).reshape(logits.shape))
-        return values
-
-    def gpu_launch(self, config, x):
-        import torch
-
-        from mvtools import compare
-
-        fresh = dict(x)
-        fresh["output"] = torch.full_like(x["output"], float("nan"))
-        # Both kernels run the same sense-reversing grid barrier, so they share sync_ctr across launches unreset.
-        return compare.Launch(original._tirx_args(fresh), {"output": fresh["output"]}, keep=fresh)
 
 
 

@@ -135,12 +135,12 @@ class FlashinferMambaSsuStpSimple(Example):
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
 
-    def kernels(self, config):
+    def kernel(self, config):
         values = _config(config)
         migrated = program.get_kernel(**values, backend_config=_OFFLINE_BACKEND)
         if "series" in config:
             migrated = _bind_cost_launch(migrated, config)
-        return migrated, original.get_kernel(**values, backend_config=_OFFLINE_BACKEND)
+        return migrated
 
     def checker_inputs(self, config):
         c = _config(config)
@@ -211,15 +211,7 @@ class FlashinferMambaSsuStpSimple(Example):
             "dim_tiles_runtime": np.int32((dim + spec["ROWS_PER_BLOCK"] - 1) // spec["ROWS_PER_BLOCK"]),
         }
 
-    def gpu_inputs(self, config):
-        return original.prepare_data(**_config(config))
 
-    def gpu_launch(self, config, data):
-        from mvtools import compare
-
-        return compare.Launch(
-            original._tirx_args(data), {"output": data["tirx_output"], "state": data["tirx_state_raw"]}, keep=data
-        )
 
 
 EXAMPLE = FlashinferMambaSsuStpSimple()

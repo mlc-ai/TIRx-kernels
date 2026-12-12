@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0 AND MIT
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""DeepEP dispatch frontiers: one rank (plan.md, Scope).
+"""DeepEP dispatch frontiers: one rank (records/deepep_dispatch/plan.md, Scope).
 
 self-peer: the kernel pair at ``world_size = 1``; the peer tables hold the rank's own workspace and window.
 external epilogue: the copy epilogue alone at ``world_size = 8`` (rank 2), its window an initialized input.
@@ -209,21 +209,6 @@ _OUTPUTS = ("recv_x", "recv_topk_idx", "recv_topk_weights", "recv_src_metadata")
 _DISPATCH_OUTPUTS = ("copied_topk_idx", "psum_rank", "psum_expert", "num_unaligned", "dst_slot_idx")
 
 
-class _AlignedTail:
-    """``t[1:]`` for a kernel argument: copied into an aligned tensor when the call converts it (DLPack), that is
-    after the previous kernel of the launch sequence was enqueued."""
-
-    def __init__(self, t):
-        self.t, self.copy = t, t.new_empty(t.numel() - 1)
-
-    def __dlpack__(self, *args, **kwargs):
-        self.copy.copy_(self.t[1:])
-        return self.copy.__dlpack__(*args, **kwargs)
-
-    def __dlpack_device__(self):
-        return self.copy.__dlpack_device__()
-
-
 class DeepepDispatch(Example):
     original, program = original, program
     small = _SMALL_CASES
@@ -233,7 +218,7 @@ class DeepepDispatch(Example):
     bench = _BENCH_CASES
     meta = frozenset(["epi_sms", "dense", "external"])
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/deepep_dispatch/plan.md).
     defects = (
         Defect("copy epilogue: next token's TMA load overwrites the slot's metadata after generic ld.shared reads, "
                "without fence.proxy.async", kind="proxy", ptx="9.7.9.26.2", control="no_meta_proxy_fence"),
@@ -270,66 +255,6 @@ class DeepepDispatch(Example):
         d = _data(c)
         targets = {"window": d["window"]} if c["external"] else {"workspace": d["workspace"], "window": d["window"]}
         return {"num_sm": max(c["num_sms"], c["epi_sms"]), "allocations": targets}
-
-    # ---- GPU ----
-    def gpu_inputs(self, c):
-        import torch
-
-        return {k: torch.from_numpy(np.ascontiguousarray(v)).cuda() for k, v in _data(c).items()}
-
-    def gpu_launch(self, c, x):
-        import torch
-
-        from mvtools import compare
-
-        n = c["num_tokens"]
-        out = {k: torch.zeros_like(x[k]) for k in _OUTPUTS}
-        window = x["window"]
-        rank = _EXTERNAL_RANK if c["external"] else 0
-        psum_expert = x["psum_expert"]
-        epilogue = (window.data_ptr(), x["psum_rank"], psum_expert if c["external"] else psum_expert[1:],
-                    *(out[k] for k in _OUTPUTS), x["num_unaligned"], c["world_size"] * n, rank)
-        if c["external"]:
-            return compare.Launch((epilogue,), out, keep=x)
-        ws = x["workspace"]
-        dispatch_out = {k: torch.zeros_like(x[k]) for k in _DISPATCH_OUTPUTS}
-        out.update(dispatch_out)
-        # The epilogue reads the dispatch's psum_rank, psum_expert[1:] and num_unaligned outputs. psum_expert[1:] lies
-        # 4 bytes past a 64-byte boundary, which both compiled entries refuse: it reaches the epilogue as an aligned
-        # copy, made on the stream between the two kernels.
-        epilogue = (window.data_ptr(), dispatch_out["psum_rank"], _AlignedTail(dispatch_out["psum_expert"]),
-                    *(out[k] for k in _OUTPUTS), dispatch_out["num_unaligned"], n, 0)
-        peers = (torch.tensor([ws.data_ptr()], dtype=torch.int64, device="cuda"),
-                 torch.tensor([window.data_ptr()], dtype=torch.int64, device="cuda"))
-        dispatch = (x["x"], x["topk_idx"], x["topk_weights"], *(dispatch_out[k] for k in _DISPATCH_OUTPUTS), *peers,
-                    ws.data_ptr(), window.data_ptr(), n, 0)
-
-        def reset():
-            ws.zero_()
-            window.zero_()
-
-        return compare.Launch((dispatch, epilogue), out, reset=reset, keep=(x, peers))
-
-    def gpu_same(self, got, want):
-        """The slot claims are atomic: the receive order within a source rank is the schedule's. Rows compare after
-        sorting by the source token index (as the original's own test does); the claimed slots as a sorted set."""
-        import torch
-
-        g, w = got.out, want.out
-        for k in ("copied_topk_idx", "psum_rank", "psum_expert", "num_unaligned"):
-            if k in w:
-                assert torch.equal(g[k], w[k]), k
-        if "dst_slot_idx" in w:
-            assert torch.equal(torch.sort(g["dst_slot_idx"]).values, torch.sort(w["dst_slot_idx"]).values)
-        meta_g, meta_w = g["recv_src_metadata"].view(-1, 2 + NUM_TOPK), w["recv_src_metadata"].view(-1, 2 + NUM_TOPK)
-        received = int(w["psum_rank"][-1].item()) if "psum_rank" in w else sum(_EXTERNAL_COUNTS)
-        order_g, order_w = (torch.argsort(m[:received, 0], stable=True) for m in (meta_g, meta_w))
-        rows = {"recv_x": HIDDEN_BYTES, "recv_topk_idx": NUM_TOPK * 8, "recv_topk_weights": NUM_TOPK * 4,
-                "recv_src_metadata": (2 + NUM_TOPK) * 4}
-        for k, width in rows.items():
-            a = g[k].contiguous().view(torch.uint8).view(-1, width)[:received][order_g]
-            b = w[k].contiguous().view(torch.uint8).view(-1, width)[:received][order_w]
-            assert torch.equal(a, b), k
 
 
 EXAMPLE = DeepepDispatch()

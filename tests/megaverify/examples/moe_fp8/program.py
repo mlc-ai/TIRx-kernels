@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""MoE fp8 (original.py) decomposed into Tiles. plan.md: why each Tile and boundary.
+"""MoE fp8 (original.py) decomposed into Tiles. records/moe_fp8/plan.md: why each Tile and boundary.
 
 Tiles (j is a role's count of task records read, the task ring's position):
   route/reorder (cta) whole-CTA phases on the two sides of grid round 0
@@ -240,7 +240,7 @@ def build_kernel(num_ctas, *, backend_config=None):
         done_b = mk.link(mk.contracts.Counter, done)
         exit_b = mk.link(mk.contracts.Counter, task_ctr)
         # The source's CTA scope (W-scope), but record_peer: the source arrives .release.cluster, so the link is at
-        # cluster scope (its wait .acquire.cluster, the source's .acquire.cta) (plan.md).
+        # cluster scope (its wait .acquire.cluster, the source's .acquire.cta) (records/moe_fp8/plan.md).
         record = mk.link(mk.contracts.Mbarrier, task_full)
         record_peer = mk.link(mk.contracts.Mbarrier, task_full, remote=1, scope="cluster")
         record_free = mk.link(mk.contracts.Mbarrier, task_empty, remote=0)
@@ -278,7 +278,7 @@ def build_kernel(num_ctas, *, backend_config=None):
         mk.give(exit_b, -1, at=(3, 0), owns=(), completion="init")
 
         # ---- what each phase writes and reads ----------------------------------------------------------
-        # Outputs written by every CTA at data-dependent positions are APPEND shares (plan.md); they become R
+        # Outputs written by every CTA at data-dependent positions are APPEND shares (records/moe_fp8/plan.md); they become R
         # at the grid meeting after the phase.
         reorder_inputs = (R(hs_scale), R(hidden))
         route_written = (APPEND(route_id), APPEND(route_w), APPEND(tok_cnt), APPEND(cnt_cta),

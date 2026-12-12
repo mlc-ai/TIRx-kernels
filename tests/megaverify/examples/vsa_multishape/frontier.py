@@ -30,7 +30,7 @@ def case(label, *, block, seq_len, topk, num_heads=1, sms=None, shared=True, par
     rescale threshold (the correction warps' rescale). ``lens_pattern``: the block lengths, cycled (blk64 with
     partial blocks; otherwise ``original.prepare_data``'s FastWan periods). ``force_static``: blk64 only, the static
     shape of the dispatch's own task count and grid where the dispatch leaves the shape dynamic: the original's
-    dynamic path does not trace on the pinned toolchain (plan.md, known gaps)."""
+    dynamic path does not trace on the pinned toolchain (records/vsa_multishape/plan.md, known gaps)."""
     config = {"label": label, "seq_len": seq_len, "num_heads": num_heads, "block_size": block, "topk": topk,
               "head_shared_mask": shared, "num_partial_blocks": partial[0], "partial_block_len": partial[1],
               "seed": seed}
@@ -184,7 +184,7 @@ _UPSTREAM_TOO_LONG = {"upstream_not_run": "upstream Racecheck and Synccheck take
 
 def _builds(config):
     """Whether the original's entry builds the row: its blk64 dynamic-shape path does not trace on the pinned
-    toolchain (plan.md, known gaps)."""
+    toolchain (records/vsa_multishape/plan.md, known gaps)."""
     resolved = original._config(**{key: value for key, value in config.items() if key != "label"})
     return resolved["block_size"] == 128 or original._dispatch_shape(resolved, num_sms=148)["blk64_shape"] is not None
 
@@ -240,7 +240,7 @@ def _undo(tag, *frontiers):
     return Fault(site, site[: len(site) - len(site.lstrip())] + "pass\n", {f: _ERROR for f in frontiers})
 
 
-_PINNED_ARRIVE = """                            # no state to pin them with (plan.md).
+_PINNED_ARRIVE = """                            # no state to pin them with (records/vsa_multishape/plan.md).
                             mk.give(p_first_link, s, at=(s,), owns=p_head(s, local_warp))
 """
 
@@ -262,7 +262,7 @@ def _cut(snippet, frontiers, line=None):
 
 
 _FAULTS = {
-    # ---- the original's code at each repair (plan.md, differences) ----
+    # ---- the original's code at each repair (records/vsa_multishape/plan.md, differences) ----
     # A repair that is a tcgen05 fence: the checker accepts its absence with a warning (W-tcgen); the wait::ld's
     # absence stays an error (user, 2026-11-23).
     **{f"no_{tag.replace('.', '_')}": (_undo(tag, *frontiers) if tag == "b64.wait_ld" else warned(_undo(tag, *frontiers), "W-tcgen"))
@@ -324,7 +324,7 @@ _FAULTS = {
         ("b64_mma_no_spo_empty_wait", """                    mk.take(p_first_link, s, at=(s, spo_phase[s]), owns=p_head(s) + o_cols(s))
                     iket_end(tok)
                     # Port (b64.mma_p2): """, (_B64N,), "                    mk.take(p_first_link, s, at=(s, spo_phase[s]), owns=p_head(s) + o_cols(s))\n"),
-        ("b64_mma_no_spo_full_commit", "                # Without cross aliasing the commit also covers the PV before it: O travels with S (plan.md).\n                commit(score_full_link, s, s_lower(s) + s_upper(s) + (o_cols(s) if o_held else ()))\n",
+        ("b64_mma_no_spo_full_commit", "                # Without cross aliasing the commit also covers the PV before it: O travels with S (records/vsa_multishape/plan.md).\n                commit(score_full_link, s, s_lower(s) + s_upper(s) + (o_cols(s) if o_held else ()))\n",
          (_B64X, _B64N, _B64_PADDED)),
         ("b64_mma_no_oacc_full_commit", "                    commit(pv_done_link, s, s_upper(1, when=n_stream1 == 0) if s == 0 else ())\n                commit(oacc_full_link, s, o_cols(s))\n",
          (_B64X, _B64N, _B64_IDLE)),
@@ -409,7 +409,7 @@ class VsaMultishape(Example):
     cost = _COST_CASES
     bench = _BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md, differences 2-4).
+    # The original's defects the checker found (the port repairs them; records/vsa_multishape/plan.md, differences 2-4).
     defects = (
         Defect("no tcgen05.fence::after_thread_sync after the waits that hand over S, P, the freed S and O",
                kind="tcgen05", ptx="9.7.17.6.4.2", control="no_b128_s_full"),
@@ -445,53 +445,7 @@ class VsaMultishape(Example):
     def checker_options(self, config):
         return {}
 
-    def gpu_inputs(self, config):
-        """A frontier runs its checker inputs; a benchmark row runs ``original.prepare_data``."""
-        import torch
 
-        if config["label"] in {c["label"] for c in self.CHECKER_CASES + self.PRESSURE_CASES}:
-            q, k, v, lists, lens = _data(config)
-            c = _config(config)
-
-            def device(array):
-                return torch.from_numpy(np.ascontiguousarray(array).view(np.uint16).copy()).cuda().view(
-                    torch.bfloat16)
-
-            return {"config": original._config(**c), "q": device(q), "k": device(k), "v": device(v),
-                    "q2k_indices": torch.from_numpy(lists.copy()).cuda().view(
-                        c["num_heads"], c["seq_len"] // c["block_size"], c["topk"]),
-                    "kv_block_lens": None if lens is None else torch.from_numpy(lens).cuda(),
-                    "block_size": c["block_size"], "sm_scale": 1.0 / math.sqrt(128)}
-        return original.prepare_data(**_config(config))
-
-    def gpu_launch(self, config, data):
-        """``original._launch_state``'s arguments on fresh outputs (NaN), with the case's dispatch."""
-        import torch
-
-        from mvtools import compare
-
-        resolved = data["config"]
-        q, k, v = data["q"], data["k"], data["v"]
-        out = torch.full_like(q, float("nan"))
-        block, seq_len, heads, topk = (int(resolved[key]) for key in ("block_size", "seq_len", "num_heads", "topk"))
-        state = original._dispatch_shape(resolved, num_sms=_sms(config))
-        scale_log2 = float(data["sm_scale"]) * original.LOG2_E
-        q2k = data["q2k_indices"].contiguous().view(-1).to(torch.int32)
-        if block == 128:
-            maps = [original._encode_map(t, seq_len, heads, 128) for t in (q, k, v, out)]
-            args = (maps[0].ptr, maps[1].ptr, maps[2].ptr, maps[3].ptr, q2k, state["num_tasks"],
-                    state["num_blocks"], topk, state["num_ctas"], scale_log2)
-            keep = (maps, q2k, data)
-        else:
-            lens = data["kv_block_lens"]
-            lens = (torch.full((state["num_blocks"],), block, dtype=torch.int32, device=q.device) if lens is None
-                    else lens.contiguous().to(torch.int32))
-            maps = (original._encode_map(q, seq_len, heads, 64, 2), original._encode_map(k, seq_len, heads, 64, 1),
-                    original._encode_map(v, seq_len, heads, 64, 2))
-            args = (maps[0].ptr, maps[1].ptr, maps[2].ptr, out.view(torch.int32).view(-1), q2k, lens,
-                    state["num_tasks"], state["num_blocks"], heads, topk, state["num_ctas"], scale_log2)
-            keep = (maps, q2k, lens, data)
-        return compare.Launch(args, {"out": out}, keep=keep)
 
 
 EXAMPLE = VsaMultishape()

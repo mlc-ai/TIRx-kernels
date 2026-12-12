@@ -661,7 +661,7 @@ def _make_gdn_decode_bf16_wide_vec_t1(
             R(s_k[k_start[0] : k_start[0] + ELEMS_PER_LANE]),
         )
         with mk.task("load_normalized_inputs", _mk_item):
-            # The CTA barrier's acquire: a give and its take belong to different Tiles (plan.md).
+            # The CTA barrier's acquire: a give and its take belong to different Tiles (records/flashinfer_gdn_decode_bf16_wide_vec_t1/plan.md).
             mk.take(inputs_ready, 0, at=(0,), owns=_mk_owned)
             _lds32 = txl.local_scalar("uint32")
             txl.ptx.ld.shared.b32(_lds32, s_gb.ptr_to([0]))

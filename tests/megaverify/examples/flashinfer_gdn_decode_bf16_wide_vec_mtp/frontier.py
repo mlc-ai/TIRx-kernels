@@ -12,7 +12,6 @@ import ml_dtypes
 import numpy as np
 
 from examples.support import aligned_zeros
-from mvtools import compare
 
 from examples.example import Example, Fault, covering
 from . import program
@@ -170,7 +169,7 @@ _GPU_ONLY = tuple(
 
 
 _FAULTS = {
-    # The repair (plan.md): the upper half-warp stores its Q/K copy to the cells the lower half stores, as the source.
+    # The repair (records/flashinfer_gdn_decode_bf16_wide_vec_mtp/plan.md): the upper half-warp stores its Q/K copy to the cells the lower half stores, as the source.
     'source_duplicate_qk_stores': Fault(
         '                        + (lane_in_warp // LANES_PER_GROUP) * (S_K_BYTE_OFFSET // 4),\n',
         '',
@@ -213,13 +212,10 @@ class FlashinferGdnDecodeBf16WideVecMtp(Example):
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
 
-    def kernels(self, config):
+    def kernel(self, config):
         values = _config(config)
         analysis = {"_analysis_batch": values["batch"]} if "series" in config else {}
-        return (
-            program.get_kernel(**values, **analysis, backend_config=_OFFLINE_BACKEND),
-            original.get_kernel(**values, backend_config=_OFFLINE_BACKEND),
-        )
+        return program.get_kernel(**values, **analysis, backend_config=_OFFLINE_BACKEND)
 
     def checker_inputs(self, config):
         c = _config(config)
@@ -289,25 +285,7 @@ class FlashinferGdnDecodeBf16WideVecMtp(Example):
             "batch": np.int32(batch),
         }
 
-    def gpu_inputs(self, config):
-        return _config(config)
 
-    def gpu_launch(self, config, values):
-        import torch
-
-        # `prepare_data` draws `k` and `b_gate` with `torch.randn_like`, from the global RNG: seed it so every launch of
-        # a case (the original's and ours) gets the same inputs.
-        torch.manual_seed(int(values.get("seed", 0)) + 20260812)
-        data = original.prepare_data(**values)
-        return compare.Launch(
-            original._tirx_args(data),
-            {
-                "state": data["tirx_state"],
-                "intermediate": data["tirx_intermediate"],
-                "output": data["tirx_output"],
-            },
-            keep=data,
-        )
 
 
 EXAMPLE = FlashinferGdnDecodeBf16WideVecMtp()

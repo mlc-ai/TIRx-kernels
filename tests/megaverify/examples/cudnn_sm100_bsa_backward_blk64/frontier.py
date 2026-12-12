@@ -8,6 +8,7 @@ conversion)."""
 
 from __future__ import annotations
 
+import importlib
 import math
 
 import ml_dtypes
@@ -53,7 +54,7 @@ _SMALL_CASES = (
     case("convert_sq17_skv130", kernel="convert", seqlen_q=17, seqlen_kv=130),
 )
 # The benchmark's per-task depth: p01's full grid (2 heads x 128 KV blocks, a 63-key tail, 4097 queries: about 32
-# edges a task). p09's backward (about 270 edges a task) exceeds the checker's time limit (plan.md, Known gaps).
+# edges a task). p09's backward (about 270 edges a task) exceeds the checker's time limit (records/cudnn_sm100_bsa_backward_blk64/plan.md, Known gaps).
 _LARGE_CASES = (
     case("large_p01_h2_sq4097_skv8191_kv64", num_heads=2, seqlen_q=4097, seqlen_kv=8191, kv_blocks=64),
 )
@@ -168,7 +169,7 @@ def _drop_before(anchor, frontiers=(_RING,)):
 
 
 _FAULTS = {
-    # ---- the original's code at each repair (plan.md): one site per (situation, mechanism) of each change ----
+    # ---- the original's code at each repair (records/cudnn_sm100_bsa_backward_blk64/plan.md): one site per (situation, mechanism) of each change ----
     # TMEM: the MMA's last dK after ds_full (after the loop), without tcgen05.fence::after_thread_sync.
     "mma_no_fence_last_dk": warned(_drop_after(
         "                mk.take(ds_full_link, ds_cons.stage, at=(ds_cons.stage, ds_cons.phase), owns=(ds_smem,) + dp_cols)"), 'W-tcgen'),
@@ -250,6 +251,10 @@ _FAULTS = {
 
 class CudnnSm100BsaBackwardBlk64(Example):
     original, program = original, program
+
+    def gpu_entry(self, case):
+        """The public module, whose run_test the GPU test runs."""
+        return importlib.import_module("tirx_kernels.ported.cudnn.bsa.block_sparse_attention_backward_sm100_blk64")
     backend = _OFFLINE_BACKEND
     meta = frozenset(["kernel"])
     small = _SMALL_CASES
@@ -259,7 +264,7 @@ class CudnnSm100BsaBackwardBlk64(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md, changes 2-4). cuDNN Frontend's
+    # The original's defects the checker found (the port repairs them; records/cudnn_sm100_bsa_backward_blk64/plan.md, changes 2-4). cuDNN Frontend's
     # blk64 backward (bsa_bwd_sm100.py) has the same code.
     defects = (
         Defect("no tcgen05.fence::after_thread_sync after TMEM handoff waits", kind="tcgen05", ptx="9.7.17.6.4",
@@ -273,12 +278,6 @@ class CudnnSm100BsaBackwardBlk64(Example):
     def get_kernel(self, module, case):
         """The kernel MK checks: one of the pipeline's three."""
         return module.get_kernel(**self.arguments(case), backend_config=self.backend)[_KERNELS[case["kernel"]]]
-
-    def gpu_kernels(self, case):
-        """(ours, original): the entry's pipeline of three kernels."""
-        args = self.arguments(case)
-        return (self.program.get_kernel(**args, backend_config=self.backend),
-                original.get_kernel(**args, backend_config=self.backend))
 
     def checker_inputs(self, config):
         c = self.arguments(config)
@@ -311,70 +310,8 @@ class CudnnSm100BsaBackwardBlk64(Example):
                 "block_sizes": sizes.reshape(-1), "workspace": workspace,
                 "edge_stride": np.int64(indices.shape[-1]), "softmax_scale": np.float32(scale)}
 
-    def gpu_inputs(self, config):
-        from tirx_kernels.ported.cudnn.bsa._block_sparse_attention_backward_sm100_blk64 import data
 
-        return data.prepare_data(**self.arguments(config))
 
-    def gpu_launch(self, config, data):
-        """Fresh outputs (and the dQ TensorMap on them) for one launch of the pipeline."""
-        from mvtools import compare
-        from tirx_kernels.ported.cudnn.bsa._block_sparse_attention_backward_sm100_blk64 import data as source_data
-
-        inputs = data["inputs"]
-        state = source_data._new_mutable_state(data["config"])
-        maps = source_data._build_tensor_maps(inputs, state, data["config"])
-        stages = (
-            (inputs["o"].reshape(-1), inputs["do"].reshape(-1), inputs["lse"].reshape(-1), state["workspace"]),
-            (maps["q"].ptr, maps["k"].ptr, maps["v"].ptr, maps["do"].ptr, maps["dq"].ptr,
-             inputs["bucketed_offsets"].reshape(-1), inputs["bucketed_indices"].reshape(-1),
-             inputs["block_sizes"].reshape(-1), state["workspace"], int(inputs["bucketed_indices"].shape[-1]),
-             inputs["softmax_scale"]),
-            (state["workspace"], state["dq"].reshape(-1), state["dk"].reshape(-1), state["dv"].reshape(-1),
-             inputs["softmax_scale"]),
-        )
-        out = {name: state[name] for name in ("workspace_storage", "dq_storage", "dk_storage", "dv_storage")}
-        return compare.Launch(stages, out, keep=(data, state, maps))
-
-    def gpu_same(self, got, want):
-        """Byte for byte, but where the original's own result depends on the order of floating-point additions
-        from several CTAs: dQ (TMA reduce-adds from every KV block's CTA) always, dK and dV with more than one
-        query group (atomic adds from each group's CTA). Two runs of the original differ there; those values
-        agree within 2^-16 of the field's largest magnitude (fp32 reorderings of up to ~2^8 terms), the bf16
-        outputs within one ulp more."""
-        import torch
-
-        from tirx_kernels.ported.cudnn.bsa._block_sparse_attention_backward_sm100_blk64 import data as source_data
-
-        data, ours, theirs = got.keep[0], got.keep[1], want.keep[1]
-        config = data["config"]
-        ordered = {"dq_acc", "dq"} | ({"dk_acc", "dv_acc", "dk", "dv"} if data["derived"]["num_q_groups"] > 1
-                                      else set())
-
-        def close(name, a, b):
-            a, b = a.float(), b.float()
-            bound = 2.0**-16 * float(b.abs().max())
-            if name in ("dq", "dk", "dv"):
-                bound = bound + 2.0**-7 * b.abs()  # and one bf16 rounding step
-            assert bool(((a - b).abs() <= bound).all()), f"{name}: beyond the original's ordering spread"
-
-        mine, original = source_data._workspace_fields(ours, config), source_data._workspace_fields(theirs, config)
-        for name, b in original.items():
-            a = mine[name]
-            if name in ordered:
-                close(name, a, b)
-            else:
-                assert torch.equal(a.view(torch.uint8), b.view(torch.uint8)), name
-        for storage in ("workspace_storage", "dq_storage", "dk_storage", "dv_storage"):
-            # The red zones around each output, byte for byte.
-            a, b = ours[storage], theirs[storage]
-            for part in (slice(0, 256), slice(-256, None)):
-                assert torch.equal(a[part].view(torch.uint8), b[part].view(torch.uint8)), storage
-        for name in ("dq", "dk", "dv"):
-            if name in ordered:
-                close(name, ours[name], theirs[name])
-            else:
-                assert torch.equal(ours[name].view(torch.uint8), theirs[name].view(torch.uint8)), name
 
 
 EXAMPLE = CudnnSm100BsaBackwardBlk64()

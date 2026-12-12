@@ -156,12 +156,6 @@ _GPU_ONLY = covering(
 )
 
 
-def _gpu_config(config):
-    """A case in the original's own form: a checker frontier through ``_config``, then the original's defaults."""
-    return original._normalize_config(config if _is_gpu_case(config) else _config(config))
-
-
-
 _FAULTS = {
     'source_cross_row_race': Fault(
         ('                            # slower threads may still read here.\n'
@@ -293,7 +287,7 @@ class RadixTopkSingleCta(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/radix_topk_single_cta/plan.md).
     defects = (
         Defect('no CTA barrier after nondet tie collection; next row overwrites s_ordered', kind='sync', ptx='8.7.1', control='source_cross_row_race', upstream='racecheck'),
     )
@@ -341,31 +335,6 @@ class RadixTopkSingleCta(Example):
 
     def checker_options(self, config):
         return {"num_sm": 148 if "size" in config else 2}
-
-    def gpu_inputs(self, config):
-        """The original's inputs; a frontier (checker or pressure case) runs the checker's keys and row lengths (the
-        keys decide the radix rounds and the ties, the lengths the copy or select path), so the GPU runs what MK
-        checked. The other arrays are the same in both by construction."""
-        import torch
-
-        data = original.prepare_data(**_gpu_config(config))
-        if not _is_gpu_case(config):
-            x = self.checker_inputs(config)
-            scores = data["scores"]
-            scores.copy_(torch.from_numpy(x["inp"].astype(np.float32)).reshape(scores.shape).to(scores.dtype))
-            data["lengths"] = torch.from_numpy(x["lengths_g"]).to(scores.device)
-        return data
-
-    def gpu_launch(self, config, data):
-        from mvtools import compare
-
-        c = _gpu_config(config)
-        out = original._alloc_outputs(c)
-        return compare.Launch(original.build_tirx_args(c, data, out), out, keep=(data, c))
-
-    def gpu_same(self, got, want):
-        data, c = got.keep
-        original._compare(c, data, want.out, got.out)
 
 
 EXAMPLE = RadixTopkSingleCta()

@@ -4,7 +4,7 @@
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
 """cuDNN SM100 blk128 block-sparse attention backward (row statistics, main backward, conversions) decomposed into
-Tasks; see plan.md."""
+Tasks; see records/cudnn_sm100_bsa_backward_blk128/plan.md."""
 
 import tirx_kernels.tirx_lite as txl
 
@@ -43,7 +43,7 @@ R, W, ADD = mk.permission.R, mk.permission.W, mk.permission.ADD
 
 
 def _bulk_copy(arena, dst, src, barrier):
-    """``_bulk_stats``'s copy; its arming arrive is the link's give (plan.md)."""
+    """``_bulk_stats``'s copy; its arming arrive is the link's give (records/cudnn_sm100_bsa_backward_blk128/plan.md)."""
     txl.ptx["cp.async.bulk.shared::cluster.global.mbarrier::complete_tx::bytes"](
         arena.ptr_to([dst]),
         src,
@@ -305,20 +305,20 @@ def get_kernel(*, backend_config=None, **config):
         tmem_mailbox = pool.alloc((1,), "uint32", align=4)
         assert pool.offset == 196
 
-        # The Q and dO rings are links between the roles of one Task per CTA (plan.md); K travels with the first Q
+        # The Q and dO rings are links between the roles of one Task per CTA (records/cudnn_sm100_bsa_backward_blk128/plan.md); K travels with the first Q
         # fill, V with the first dO fill.
         launcher = mk.link()
         q_full_link = mk.link(mk.contracts.Mbarrier, q_pipe.full)
         q_empty_link = mk.link(mk.contracts.Mbarrier, q_pipe.empty)
         do_full_link = mk.link(mk.contracts.Mbarrier, do_pipe.full)
         do_empty_link = mk.link(mk.contracts.Mbarrier, do_pipe.empty)
-        # The accumulator commits also hand the alias regions to the compute warps' epilogues (plan.md).
+        # The accumulator commits also hand the alias regions to the compute warps' epilogues (records/cudnn_sm100_bsa_backward_blk128/plan.md).
         dkdv_full_link = mk.link(mk.contracts.Mbarrier, dkdv_pipe.full)
         lse_full_link = mk.link(mk.contracts.Mbarrier, lse_pipe.full)
         lse_empty_link = mk.link(mk.contracts.Mbarrier, lse_pipe.empty)
         sum_full_link = mk.link(mk.contracts.Mbarrier, sum_pipe.full)
         sum_empty_link = mk.link(mk.contracts.Mbarrier, sum_pipe.empty)
-        # The roles' TMEM and shared hand-offs (plan.md).
+        # The roles' TMEM and shared hand-offs (records/cudnn_sm100_bsa_backward_blk128/plan.md).
         s_full_link = mk.link(mk.contracts.Mbarrier, s_pipe.full)
         s_empty_link = mk.link(mk.contracts.Mbarrier, s_pipe.empty)
         dp_full_link = mk.link(mk.contracts.Mbarrier, dp_pipe.full)
@@ -329,7 +329,7 @@ def get_kernel(*, backend_config=None, **config):
         ds_empty_link = mk.link(mk.contracts.Mbarrier, ds_pipe.empty)
         dkdv_empty_link = mk.link(mk.contracts.Mbarrier, dkdv_pipe.empty)
         # The dK and dV epilogues stage their tiles in the Q stages and the dO buffer (from their start): the
-        # alias regions, which the Task keeps (plan.md).
+        # alias regions, which the Task keeps (records/cudnn_sm100_bsa_backward_blk128/plan.md).
         stage_bytes = 128 * head_dim * 2
         epi_bytes = stage_bytes if direct_dkv else 32768
         alias_stages = epi_bytes // stage_bytes
@@ -457,7 +457,7 @@ def get_kernel(*, backend_config=None, **config):
                 )
                 first = edge == txl.int32(0)
 
-                # A stage's first fill takes the stage less its alias part (plan.md).
+                # A stage's first fill takes the stage less its alias part (records/cudnn_sm100_bsa_backward_blk128/plan.md).
                 mk.take(q_empty_link, q_prod.stage, at=(q_prod.stage, q_prod.phase ^ 1),
                         owns=q_rest(q_prod.stage, edge < 2))
                 with txl.if_(leader != txl.uint32(0)), txl.then_():
@@ -490,7 +490,7 @@ def get_kernel(*, backend_config=None, **config):
                         q_bar,
                         head_dim,
                     )
-                    # Port: the source arms q_full (arrive.expect_tx) before its copies (plan.md).
+                    # Port: the source arms q_full (arrive.expect_tx) before its copies (records/cudnn_sm100_bsa_backward_blk128/plan.md).
                     mk.give(q_full_link, q_prod.stage, at=(q_prod.stage,), completion="target", tx=q_tx,
                             owns=(q_stage(q_prod.stage), smem(off_sk, txl.if_then_else(first, stage_bytes, 0))))
                 mk.take(lse_empty_link, q_prod.stage, at=(q_prod.stage, q_prod.phase ^ 1),
@@ -499,7 +499,7 @@ def get_kernel(*, backend_config=None, **config):
                     lse_bar = lse_pipe.full.buf.ptr_to([q_prod.stage])
                     lse_at = sum_plane + bh_index * q128 + q_block_safe * 128
                     mk.take(launcher, edge_id(edge, 1), owns=R(workspace[lse_at : lse_at + 128]))
-                    # Port: repair: the compute warps read the previous LSE rows in the generic proxy (plan.md).
+                    # Port: repair: the compute warps read the previous LSE rows in the generic proxy (records/cudnn_sm100_bsa_backward_blk128/plan.md).
                     txl.ptx.fence.proxy.async_.shared__cta()
                     _bulk_copy(
                         arena,
@@ -549,7 +549,7 @@ def get_kernel(*, backend_config=None, **config):
                         do_bar,
                         head_dim,
                     )
-                    # Port: the source arms do_full (arrive.expect_tx) before its copies (plan.md).
+                    # Port: the source arms do_full (arrive.expect_tx) before its copies (records/cudnn_sm100_bsa_backward_blk128/plan.md).
                     mk.give(do_full_link, do_prod.stage, at=(do_prod.stage,), completion="target", tx=do_tx,
                             owns=(smem(off_sdo, stage_bytes), smem(off_sv, txl.if_then_else(first, stage_bytes, 0))))
                 mk.take(sum_empty_link, do_prod.stage, at=(do_prod.stage, do_prod.phase ^ 1), owns=W(sum_cells))
@@ -571,7 +571,7 @@ def get_kernel(*, backend_config=None, **config):
             with txl.if_(work), txl.then_():
                 # Source producer_tail drains both Q/LSE ring stages and the
                 # single dO/dPsum stage only for a processed tile.
-                # The last releases keep the alias parts (plan.md).
+                # The last releases keep the alias parts (records/cudnn_sm100_bsa_backward_blk128/plan.md).
                 mk.take(q_empty_link, q_prod.stage, at=(q_prod.stage, q_prod.phase ^ 1),
                         owns=q_rest(q_prod.stage, txl.bool(True)))
                 mk.take(lse_empty_link, q_prod.stage, at=(q_prod.stage, q_prod.phase ^ 1),
@@ -586,7 +586,7 @@ def get_kernel(*, backend_config=None, **config):
                 mk.take(sum_empty_link, do_prod.stage, at=(do_prod.stage, do_prod.phase ^ 1), owns=W(sum_cells))
 
         with r_mma:
-            # TMEM is allocated, published and deallocated outside the roles' Tasks (plan.md).
+            # TMEM is allocated, published and deallocated outside the roles' Tasks (records/cudnn_sm100_bsa_backward_blk128/plan.md).
             txl.ptx[TMEM_ALLOC](
                 txl.cuda.cvta_generic_to_shared(tmem_mailbox.ptr_to([0])), txl.uint32(TMEM_COLUMNS)
             )
@@ -645,7 +645,7 @@ def get_kernel(*, backend_config=None, **config):
 
             def release_q(released):
                 """The commit to q_empty after edge ``released``'s dK: without a later fill of the stage it keeps
-                the alias part (plan.md)."""
+                the alias part (records/cudnn_sm100_bsa_backward_blk128/plan.md)."""
                 mk.give(q_empty_link, q_release.stage, at=(q_release.stage,), completion="tcgen05", pred=elected,
                         owns=q_rest(q_release.stage, released + 2 >= count))
 
@@ -689,7 +689,7 @@ def get_kernel(*, backend_config=None, **config):
                             owns=s_cols)
                     s_prod.advance()
 
-                    # dS comes with dP's columns, in TMEM and shared memory (plan.md).
+                    # dS comes with dP's columns, in TMEM and shared memory (records/cudnn_sm100_bsa_backward_blk128/plan.md).
                     mk.take(ds_full_link, ds_cons.stage, at=(ds_cons.stage, ds_cons.phase), owns=(ds_smem,) + dp_cols)
                     txl.ptx.tcgen05.fence__after_thread_sync()
                     _mma_tmem_chain(t_dk, t_ds, q_desc(q_release), id_dkdv, dk_accumulate, elected)
@@ -730,7 +730,7 @@ def get_kernel(*, backend_config=None, **config):
                 dkdv_prod.advance()
                 mk.take(dkdv_empty_link, dkdv_prod.stage, at=(dkdv_prod.stage, dkdv_prod.phase ^ 1), owns=())
 
-                # dS comes with dP's columns, in TMEM and shared memory (plan.md).
+                # dS comes with dP's columns, in TMEM and shared memory (records/cudnn_sm100_bsa_backward_blk128/plan.md).
                 mk.take(ds_full_link, ds_cons.stage, at=(ds_cons.stage, ds_cons.phase), owns=(ds_smem,) + dp_cols)
                 txl.ptx.tcgen05.fence__after_thread_sync()
                 _mma_tmem_chain(t_dk, t_ds, q_desc(q_release), id_dkdv, dk_accumulate, elected)

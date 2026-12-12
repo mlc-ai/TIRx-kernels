@@ -45,7 +45,7 @@ def _max_ctas(module, count):
 # Upstream Racecheck asks for review on both kernels: it cannot tell whether a tcgen05.ld completed through a true
 # register dependency before the Tensor Memory's reuse.
 _REVIEW = {"racecheck": "review", "racecheck-port": "review"}
-# A CTA runs two or more tasks: on the original both upstream checkers report plan.md's change 1 (setmaxnreg without
+# A CTA runs two or more tasks: on the original both upstream checkers report records/flash_attention4/plan.md's change 1 (setmaxnreg without
 # a warpgroup barrier).
 _PERSISTENT = {**_REVIEW, "racecheck": "error", "synccheck": "error"}
 
@@ -78,7 +78,6 @@ _LARGE = (
 _PRESSURE = tuple({**_BENCH[label], "label": f"pressure_{label}", "expected_verdicts": e} for label, e in (
     ("s8192_h32kv32", _PERSISTENT), ("s8192_h32kv4_causal", _REVIEW), ("s1024_h32kv4_causal", _REVIEW)))
 _GPU_BENCH = tuple(original.CONFIGS)
-_FRONTIER_LABELS = {c["label"] for c in _SMALL + _LARGE + _PRESSURE}
 
 
 def _qkv(c):
@@ -131,22 +130,22 @@ class FlashAttention4(Example):
         # ---- change 2 (tcgen05.wait::ld before returning loaded Tensor Memory) ----
         # Softmax returns S to the MMA warp before its score loads complete: the next QK may overwrite them.
         "no_score_wait_ld": Fault(
-            """                # overwrites the columns (plan.md).
+            """                # overwrites the columns (records/flash_attention4/plan.md).
                 txl.ptx.tcgen05.wait__ld.sync.aligned()
 """,
-            """                # overwrites the columns (plan.md).
+            """                # overwrites the columns (records/flash_attention4/plan.md).
 """,
             {"s768_h1_ctas1": "error"}),
         # The rescale returns O before its loads complete (the source).
         "no_rescale_wait_ld": Fault(
-            """                            # Port: the O loads complete before the next PV overwrites the columns (plan.md).
+            """                            # Port: the O loads complete before the next PV overwrites the columns (records/flash_attention4/plan.md).
                             txl.ptx.tcgen05.wait__ld.sync.aligned()
 """,
             "",
             {"s1088_h1_causal": "error"}),
         # The correction epilogue returns O for the next task's PV before its loads complete (the source).
         "no_epilogue_wait_ld": Fault(
-            """                    # Port: the O loads complete, and are ordered, before the next task's first PV (plan.md).
+            """                    # Port: the O loads complete, and are ordered, before the next task's first PV (records/flash_attention4/plan.md).
                     txl.ptx.tcgen05.wait__ld.sync.aligned()
                     txl.ptx.tcgen05.fence__before_thread_sync()
                     mk.give(p_first, i_q, at=(i_q,), owns=output(i_q, warp=warp_id))""",
@@ -156,7 +155,7 @@ class FlashAttention4(Example):
         # ---- change 3 (tcgen05.fence::before_thread_sync before a thread arrival handing Tensor Memory on) ----
         # Softmax publishes P's first part without the fence after its stores (stores read by the MMA).
         "no_p_fence": warned(Fault(
-            """                # Port: the lanes' P stores before the MMA warp reads them (plan.md).
+            """                # Port: the lanes' P stores before the MMA warp reads them (records/flash_attention4/plan.md).
                 txl.ptx.tcgen05.fence__before_thread_sync()
 """,
             "",
@@ -172,7 +171,7 @@ class FlashAttention4(Example):
             {"s768_h1_ctas1": "error"}), 'W-tcgen'),
         # The correction warpgroup returns O to the next PV without the fence after its rescale (each block).
         "no_rescale_return_fence": warned(Fault(
-            """                    # Port: the lanes' O accesses before the next PV (plan.md).
+            """                    # Port: the lanes' O accesses before the next PV (records/flash_attention4/plan.md).
                     txl.ptx.tcgen05.fence__before_thread_sync()
 """,
             "",
@@ -180,10 +179,10 @@ class FlashAttention4(Example):
         # ---- change 4 (tcgen05.fence::after_thread_sync after a wait before tcgen05 accesses) ----
         # The correction warpgroup rescales O without the fence after the statistics barrier.
         "no_rescale_fence": warned(Fault(
-            """                            # (plan.md).
+            """                            # (records/flash_attention4/plan.md).
                             txl.ptx.tcgen05.fence__after_thread_sync()
 """,
-            """                            # (plan.md).
+            """                            # (records/flash_attention4/plan.md).
 """,
             {"s1088_h1_causal": "error"}), 'W-tcgen'),
         # Softmax loads S after the MMA's commit without the fence its take emits (the loop's waits).
@@ -217,9 +216,9 @@ class FlashAttention4(Example):
         # S1: softmax publishes P's first part before its stores complete (tcgen05.wait::st).
         "no_p_wait_st": Fault(
             """                txl.ptx.tcgen05.wait__st.sync.aligned()
-                # Port: the lanes' P stores before the MMA warp reads them (plan.md).
+                # Port: the lanes' P stores before the MMA warp reads them (records/flash_attention4/plan.md).
 """,
-            """                # Port: the lanes' P stores before the MMA warp reads them (plan.md).
+            """                # Port: the lanes' P stores before the MMA warp reads them (records/flash_attention4/plan.md).
 """,
             {"s768_h1_ctas1": "error"}),
         # S6: the store warp releases the first output staging to the next task before its bulk store has read it
@@ -262,7 +261,7 @@ class FlashAttention4(Example):
             """                mk.give(stage_full, wg_id""",
             {"s1088_h1_causal": "error"}),
     }
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/flash_attention4/plan.md).
     defects = (
         Defect('repeated setmaxnreg without warpgroup sync', kind='usage', ptx='9.7.20.5', upstream='racecheck,synccheck'),
         Defect('no tcgen05.wait::ld before softmax returns S', kind='async', ptx='9.7.17.6.4.5', control='no_score_wait_ld'),
@@ -300,30 +299,6 @@ class FlashAttention4(Example):
         return {"Q_tensor_map": q_map(q), "Q_tensor_map_1": q_map(q), "K_tensor_map": kv_map(k),
                 "K_tensor_map_1": kv_map(k), "V_tensor_map": kv_map(v), "V_tensor_map_1": kv_map(v),
                 "O_tensor_map": q_map(o)}
-
-    def gpu_inputs(self, c):
-        """The original's inputs; a frontier (checker or pressure case) runs the checker's Q, K, V (``_qkv``)."""
-        import torch
-
-        data = original.prepare_data(c["batch_size"], c["seq_len"], c["seq_len"], c["num_qo_heads"],
-                                     c["num_kv_heads"], c["head_dim"], c.get("dtype", "float16"))
-        if c["label"] in _FRONTIER_LABELS:
-            for tensor, values in zip(data[:3], _qkv(c)):
-                tensor.copy_(torch.from_numpy(values))
-        return data
-
-    def gpu_launch(self, c, data):
-        import torch
-
-        from mvtools import compare
-
-        q, k, v, _ = (t.cuda() for t in data)
-        out = torch.full_like(q, float("nan"))
-        maps = original.build_tensor_maps(q, k, v, out, batch_size=c["batch_size"], seq_len_q=c["seq_len"],
-                                          seq_len_kv=c["seq_len"], num_qo_heads=c["num_qo_heads"],
-                                          num_kv_heads=c["num_kv_heads"], head_dim=c["head_dim"],
-                                          is_causal=c["is_causal"])
-        return compare.Launch(tuple(m.ptr for m in maps), {"out": out}, keep=(q, k, v, out, maps))
 
 
 EXAMPLE = FlashAttention4()

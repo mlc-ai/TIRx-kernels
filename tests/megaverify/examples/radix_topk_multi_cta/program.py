@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""Multi-CTA radix top-k (original.py) decomposed into Tiles. plan.md: why.
+"""Multi-CTA radix top-k (original.py) decomposed into Tiles. records/radix_topk_multi_cta/plan.md: why.
 
 Tiles, one per phase of the source's row loop (g the group, c the CTA in it, G the global radix round):
   between (g, c, phase)  from one meeting to the next outside a row's rounds: short rows straight to the outputs,
@@ -16,7 +16,7 @@ Tiles, one per phase of the source's row loop (g the group, c the CTA in it, G t
   remap (g, c, row)      page table: takes the remap meeting, rewrites the CTA's slice
   cleanup (g, c)         the last arriver only: clears the workspace and resets the word
 The group meetings share one Counter on the source's arrival word; the final give elects the last arriver.
-At a meeting thread 0 gives what the CTA held of the workspace and takes what it will hold (plan.md, "What a CTA holds"); what the CTA keeps
+At a meeting thread 0 gives what the CTA held of the workspace and takes what it will hold (records/radix_topk_multi_cta/plan.md, "What a CTA holds"); what the CTA keeps
 to itself goes back to the launch where a Tile ends and is taken back after the next CTA barrier.
 """
 import contextlib
@@ -199,7 +199,7 @@ def get_kernel(
         else:
             cells, used, tails = (), (), ()
 
-        # What a CTA holds of the group's workspace (plan.md, "What a CTA holds").  B, between rows:
+        # What a CTA holds of the group's workspace (records/radix_topk_multi_cta/plan.md, "What a CTA holds").  B, between rows:
         between_rows = (ADD(words(counter_at, 1)), *used, W(words(st_base, 3 * RADIX, is_lead)), *tails)
 
         def after_round(G, rnd=None, when=True):
@@ -342,7 +342,7 @@ def get_kernel(
                                 if row_to_batch:
                                     batch_idx = txl.reinterpret(ld_global_u32(row_to_batch_g, row_idx), ty="int32")
                                 src0 = txl.cast(batch_idx, "int64") * aux_stride
-                                # CTA 0 alone writes the row: the source's every-CTA copy races (plan.md).
+                                # CTA 0 alone writes the row: the source's every-CTA copy races (records/radix_topk_multi_cta/plan.md).
                                 with txl.if_(cta_in_group == 0), txl.then_():
                                     with txl.serial(tx, k, step=BLOCK_THREADS) as i1:
                                         page_id = txl.local_scalar("int32", init=txl.int32(-1))
@@ -633,7 +633,7 @@ def get_kernel(
                                     with txl.if_(pos2 < k), txl.then_():
                                         emit_selected(out_idx, out_val, row_out, chunk_start + i, pivot,
                                                       pos2, offset, basic, ragged, is32, dtype)
-                            # The source has this barrier only before the page-table remap (plan.md).
+                            # The source has this barrier only before the page-table remap (records/radix_topk_multi_cta/plan.md).
                             bar_sync()
                             end_row()
                     else:

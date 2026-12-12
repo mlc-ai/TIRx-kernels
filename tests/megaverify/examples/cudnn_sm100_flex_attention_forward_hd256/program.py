@@ -32,7 +32,7 @@
 # SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""cuDNN SM100 FlexAttention forward (HD256) with its synchronization declared as tasks and links; see plan.md."""
+"""cuDNN SM100 FlexAttention forward (HD256) with its synchronization declared as tasks and links; see records/cudnn_sm100_flex_attention_forward_hd256/plan.md."""
 
 import tirx_kernels.tirx_lite as txl
 
@@ -399,7 +399,7 @@ def _make_kernel(*, backend_config=None, **config):
             align=16,
         )
         if not varlen:
-            # Port: the staging's extent, 128 x 128 (plan.md); the source declares 128 x 256 past the arena's end.
+            # Port: the staging's extent, 128 x 128 (records/cudnn_sm100_flex_attention_forward_hd256/plan.md); the source declares 128 x 256 past the arena's end.
             o_smem = txl.decl_tensor(
                 (128 * 128,),
                 elem_dtype_name,
@@ -438,7 +438,7 @@ def _make_kernel(*, backend_config=None, **config):
             txl.cuda.cta_sync()
 
         # The TMA rings run between the load warps' Tasks and the attention Task, the CLC response from the
-        # scheduler to every role; every other handoff stays inside the attention Task (plan.md).
+        # scheduler to every role; every other handoff stays inside the attention Task (records/cudnn_sm100_flex_attention_forward_hd256/plan.md).
         cluster = cta_group == 2
         both = {"ctas": (0, 2)} if cluster else {}
         launcher = mk.link()
@@ -457,7 +457,7 @@ def _make_kernel(*, backend_config=None, **config):
         # reads its own CTA's copy and returns it to CTA 0 (clc_empty).
         clc_full_link = mk.link(mk.contracts.Mbarrier, clc_full, remote=lane)
         if cluster:
-            # Port: each give carries its CTA's shared memory only (plan.md).
+            # Port: each give carries its CTA's shared memory only (records/cudnn_sm100_flex_attention_forward_hd256/plan.md).
             clc_empty_link = mk.link(mk.contracts.Mbarrier, clc_empty, remote=0)
         else:
             clc_empty_link = mk.link(mk.contracts.Mbarrier, clc_empty, remote=0)
@@ -478,7 +478,7 @@ def _make_kernel(*, backend_config=None, **config):
             mk.give(k_empty_link, stage, at=(stage, 1), completion="init", owns=k_slot(stage, **both))
             mk.give(v_empty_link, stage, at=(stage, 1), completion="init", owns=v_slot(stage, **both))
         mk.give(clc_empty_link, 0, at=(0, 1), completion="init", owns=W(clc_response[:], **both))
-        # The roles' Tensor Memory and shared hand-offs (plan.md): the MMA's commits reach both CTAs, the softmax
+        # The roles' Tensor Memory and shared hand-offs (records/cudnn_sm100_flex_attention_forward_hd256/plan.md): the MMA's commits reach both CTAs, the softmax
         # and correction warps of each CTA arrive on CTA 0's barriers.
         score_full_link = mk.link(mk.contracts.Mbarrier, score_full, **ring_empty)
         score_empty_link = mk.link(mk.contracts.Mbarrier, score_empty, remote=0)
@@ -534,7 +534,7 @@ def _make_kernel(*, backend_config=None, **config):
             return tuple(R(array[:]) for array in arrays)
 
         class _Occurrence:
-            """A role's part of a Task occurrence: entered and left around each CLC step (plan.md)."""
+            """A role's part of a Task occurrence: entered and left around each CLC step (records/cudnn_sm100_flex_attention_forward_hd256/plan.md)."""
 
             def __init__(self, name, item, **scope):
                 self.name, self.item, self.scope_kw, self.scope = name, item, scope, None
@@ -547,11 +547,11 @@ def _make_kernel(*, backend_config=None, **config):
                 self.scope.__exit__(None, None, None)
                 self.scope = None
 
-        # Each role's own occurrence (plan.md).
+        # Each role's own occurrence (records/cudnn_sm100_flex_attention_forward_hd256/plan.md).
         mma_task = _Occurrence("mma", cluster_index, **({"scope": "cluster"} if cluster else {}))
         softmax_task = _Occurrence("softmax", cluster_index, **({"scope": "cluster"} if cluster else {}))
         correction_task = _Occurrence("correction", cluster_index, **({"scope": "cluster"} if cluster else {}))
-        # The load warps' own occurrences: the Q/K/V rings run between them and the MMA's (plan.md).
+        # The load warps' own occurrences: the Q/K/V rings run between them and the MMA's (records/cudnn_sm100_flex_attention_forward_hd256/plan.md).
         qk_load = _Occurrence("qk_load", cluster_index, **({"scope": "cluster"} if cluster else {}))
         v_load = _Occurrence("v_load", cluster_index, **({"scope": "cluster"} if cluster else {}))
 
@@ -578,7 +578,7 @@ def _make_kernel(*, backend_config=None, **config):
 
         def advance_work():
             """The CLC step: each thread's read of its CTA's response is a Task of its own, between the items of
-            its role (plan.md)."""
+            its role (records/cudnn_sm100_flex_attention_forward_hd256/plan.md)."""
             response = _Occurrence("clc_response", block_x)
             response.enter()
             mk.take(clc_full_link, 0, at=(0, clc_consumer_phase), owns=R(clc_response[:]))
@@ -665,7 +665,7 @@ def _make_kernel(*, backend_config=None, **config):
         def fill(link, stage, tx, owns, leader):
             """Port: the source arms the full barrier before its copies; here CTA 0's leader lane arrives with the
             bytes after them, and another CTA's copies (completing on CTA 0's barrier) give without an arrival
-            (plan.md)."""
+            (records/cudnn_sm100_flex_attention_forward_hd256/plan.md)."""
             with txl.if_((leader != 0) & is_leader_cta), txl.then_():
                 mk.give(link, stage, at=(stage,), completion="target", tx=tx, owns=owns)
             if cluster:
@@ -874,7 +874,7 @@ def _make_kernel(*, backend_config=None, **config):
 
         with r_mma:
             tmem_base = txl.local_scalar("uint32")
-            # TMEM is allocated, published and deallocated outside the roles' Tasks (plan.md).
+            # TMEM is allocated, published and deallocated outside the roles' Tasks (records/cudnn_sm100_flex_attention_forward_hd256/plan.md).
             txl.ptx[tmem_alloc](txl.address_of(tmem_mailbox[0]), txl.uint32(512))
             txl.ptx.bar.sync(txl.uint32(1), txl.uint32(288))
             txl.ptx.ld.shared.u32(tmem_base, tmem_mailbox.ptr_to([0]))
@@ -950,12 +950,12 @@ def _make_kernel(*, backend_config=None, **config):
 
                         with txl.if_(step != 0), txl.then_():
                             # P of the previous block, with its statistics cells when that block was the item's
-                            # first; the statistics of the others come back with the correction's o_empty (plan.md).
+                            # first; the statistics of the others come back with the correction's o_empty (records/cudnn_sm100_flex_attention_forward_hd256/plan.md).
                             mk.take(p_full_link, p_stage, at=(p_stage, p_phase),
                                     owns=p_cols(p_stage, **both) + stats_cols(p_stage, step == 1, **both))
                             mk.take(o_empty_link, 0, at=(0, o_phase),
                                     owns=o_cols(**both) + stats_cols(p_stage, step != 1, **both))
-                            # Port: the PV reads P and accumulates into O after the threads' stores (plan.md).
+                            # Port: the PV reads P and accumulates into O after the threads' stores (records/cudnn_sm100_flex_attention_forward_hd256/plan.md).
                             txl.ptx.tcgen05.fence__after_thread_sync()
                             for dv_iter in range(2):
                                 mk.take(v_full_link, v_stage, at=(v_stage, v_phase), owns=v_slot(v_stage, **both))
@@ -994,7 +994,7 @@ def _make_kernel(*, backend_config=None, **config):
                             owns=p_cols(p_stage, **both) + stats_cols(p_stage, loop_blocks == 1, **both))
                     mk.take(o_empty_link, 0, at=(0, o_phase),
                             owns=o_cols(**both) + stats_cols(p_stage, loop_blocks != 1, **both))
-                    # Port: as above (plan.md).
+                    # Port: as above (records/cudnn_sm100_flex_attention_forward_hd256/plan.md).
                     txl.ptx.tcgen05.fence__after_thread_sync()
                     for dv_iter in range(2):
                         mk.take(v_full_link, v_stage, at=(v_stage, v_phase), owns=v_slot(v_stage, **both))
@@ -1063,7 +1063,7 @@ def _make_kernel(*, backend_config=None, **config):
 
             def softmax_step(mask_mode, step):
                 mk.take(score_full_link, score_stage, at=(score_stage, score_phase), owns=score_cols(score_stage))
-                # Port: tcgen05 fences around the Tensor Memory handoffs (plan.md).
+                # Port: tcgen05 fences around the Tensor Memory handoffs (records/cudnn_sm100_flex_attention_forward_hd256/plan.md).
                 txl.ptx.tcgen05.fence__after_thread_sync()
                 score = txl.alloc_local((128,), "float32")
                 for fragment in range(4):
@@ -1072,7 +1072,7 @@ def _make_kernel(*, backend_config=None, **config):
                     with txl.unroll(32) as j:
                         txl.assign(score[fragment * 32 + j], regs[j])
                 txl.ptx.tcgen05.wait__ld.sync.aligned()
-                # The score columns but P's and the statistics', which this block's softmax writes next (plan.md).
+                # The score columns but P's and the statistics', which this block's softmax writes next (records/cudnn_sm100_flex_attention_forward_hd256/plan.md).
                 mk.give(score_empty_link, score_stage, at=(score_stage,), pred=txl.bool(True),
                         owns=score_rest(score_stage))
 
@@ -1256,7 +1256,7 @@ def _make_kernel(*, backend_config=None, **config):
                 step = txl.local_scalar("int32", init=1)
                 with txl.while_(step < loop_blocks):
                     mk.take(stats_full_link, stats_stage, at=(stats_stage, stats_phase), owns=stats_cols(stats_stage))
-                    # Port: tcgen05 fences around the Tensor Memory handoffs (plan.md).
+                    # Port: tcgen05 fences around the Tensor Memory handoffs (records/cudnn_sm100_flex_attention_forward_hd256/plan.md).
                     txl.ptx.tcgen05.fence__after_thread_sync()
                     stats_values = txl.alloc_local((2,), "float32")
                     _tmem_load2(stats_values, tmem_base + stats_stage * 128 + 64 + row_hi)
@@ -1480,7 +1480,7 @@ def _make_kernel(*, backend_config=None, **config):
                             "clusterlaunchcontrol.try_cancel.async.shared::cta"
                             ".mbarrier::complete_tx::bytes.multicast::cluster::all.b128"
                         ](txl.address_of(clc_response[0]), txl.address_of(clc_full.buf[0]))
-                    # Port: the source arms each CTA's clc_full before its try_cancel (plan.md).
+                    # Port: the source arms each CTA's clc_full before its try_cancel (records/cudnn_sm100_flex_attention_forward_hd256/plan.md).
                     with txl.if_(lane < cta_group), txl.then_():
                         if cluster:
                             with txl.if_(lane == 0):

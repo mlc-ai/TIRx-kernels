@@ -75,7 +75,7 @@ _FAULTS = {
         {"dqk512_kv8192": "error"}),
     # Change 3: the epilogue's last Tensor Memory loads are not fenced (the original).
     "no_dealloc_fence": warned(Fault(
-        """                # Port: every lane's last Tensor Memory loads before the pair synchronization (plan.md change 3).
+        """                # Port: every lane's last Tensor Memory loads before the pair synchronization (records/flashmla_sparse_prefill_head128_phase1/plan.md change 3).
                 txl.ptx.tcgen05.fence__before_thread_sync()
 """,
         "",
@@ -109,7 +109,7 @@ _FAULTS = {
                                     owns=(q_tail(group=True), q_front(group=True)) + tm(q_tmem_col, D_TQ // 2, group=True),
                                     completion="tcgen05")
                         with mk.task("mma", 0):
-                            # Port (plan.md change 5): the copies complete before the MMAs read the copied Q.
+                            # Port (records/flashmla_sparse_prefill_head128_phase1/plan.md change 5): the copies complete before the MMAs read the copied Q.
                             mk.take(prologue_utccp_l, 0, at=(0, 0),
                                     owns=(q_front(group=True),) + tm(q_tmem_col, D_TQ // 2, group=True))
 """,
@@ -189,7 +189,7 @@ class FlashmlaSparsePrefillHead128Phase1(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/flashmla_sparse_prefill_head128_phase1/plan.md).
     defects = (
         Defect("CTA 1's CTA-scope arrive on CTA 0's so_ready: S stores and O rescale unordered before PV",
                kind="scope", ptx="8.7.1", control=None),
@@ -240,31 +240,7 @@ class FlashmlaSparsePrefillHead128Phase1(Example):
             "lse": np.zeros((c.s_q, c.h_q), np.float32),
         }
 
-    def gpu_inputs(self, config):
-        """The original's operands; a frontier (checker or pressure case) runs the checker's Q, KV and indices
-        (with the frontier's row strides), sink and lengths: the lengths and the index patterns decide the block
-        loop, the skipped gathers and the rescale."""
-        import torch
 
-        data = original.prepare_data(**_config(config))
-        if config["label"] in {c["label"] for c in self.CHECKER_CASES + self.PRESSURE_CASES}:
-            x = self.checker_inputs(config)
-            for name in ("q", "kv", "indices", "attn_sink", "topk_length"):
-                array = x[name]
-                tensor = (torch.from_numpy(array.view(np.uint16)).view(torch.bfloat16)
-                          if array.dtype == ml_dtypes.bfloat16 else torch.from_numpy(array))
-                data[name] = tensor.to(data["q"].device)
-        return data
-
-    def gpu_launch(self, config, data):
-        import torch
-
-        from mvtools import compare
-
-        own = dict(data)
-        for name in ("out", "max_logits", "lse"):
-            own[name] = torch.full_like(data[name], float("nan"))
-        return compare.Launch(original._tirx_args(own), {n: own[n] for n in ("out", "max_logits", "lse")}, keep=own)
 
 
 EXAMPLE = FlashmlaSparsePrefillHead128Phase1()

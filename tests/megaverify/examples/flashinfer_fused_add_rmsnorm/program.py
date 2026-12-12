@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""FlashInfer fused-add RMSNorm (original.py) decomposed into Tasks; see plan.md."""
+"""FlashInfer fused-add RMSNorm (original.py) decomposed into Tasks; see records/flashinfer_fused_add_rmsnorm/plan.md."""
 
 from typing import Any
 

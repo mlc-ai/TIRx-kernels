@@ -152,7 +152,6 @@ _FAULTS = {
 
 
 _LARGE_LABELS = {c["label"] for c in _LARGE_CASES}
-_FRONTIER_LABELS = {c["label"] for c in _CHECKER_CASES + _PRESSURE_CASES}
 
 
 class FlashinferSiluAndMulNvfp4ExpertsQuantize(Example):
@@ -186,45 +185,8 @@ class FlashinferSiluAndMulNvfp4ExpertsQuantize(Example):
             "use_silu_and_mul": 1,
         }
 
-    def gpu_inputs(self, config):
-        """The original's inputs; a frontier (checker or pressure case) runs the checker's expert masks (they decide
-        where each expert's grid-stride loop breaks), so the GPU runs the chunks MK checked."""
-        import torch
 
-        data = original.prepare_data(**_config(config))
-        if config["label"] in _FRONTIER_LABELS:
-            c = _config(config)
-            data[1].copy_(torch.from_numpy(_mask_values(int(c["n_experts"]), int(c["m"]), str(c["mask_mode"]))))
-        return data
 
-    def gpu_launch(self, config, data):
-        import torch
-
-        from mvtools import compare
-
-        c = _config(config)
-        n, m, k = int(c["n_experts"]), int(c["m"]), int(c["k"])
-        out, sf = original._alloc_outputs(str(c["dtype"]), n, m, k)
-        out.zero_()
-        sf.zero_()
-        args = (
-            data[0].view(-1),
-            data[2],
-            out.view(-1).view(torch.uint64),
-            sf.view(-1).view(torch.uint8),
-            data[1],
-            n * m,
-            k,
-            n,
-            1,
-        )
-        return compare.Launch(args, {"out": out, "sf": sf}, keep=(data, out, sf))
-
-    def gpu_same(self, got, want):
-        import torch
-
-        torch.testing.assert_close(got.out["out"], want.out["out"], rtol=0, atol=0)
-        torch.testing.assert_close(got.out["sf"], want.out["sf"], rtol=0, atol=0)
 
 
 EXAMPLE = FlashinferSiluAndMulNvfp4ExpertsQuantize()

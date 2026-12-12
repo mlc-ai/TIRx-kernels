@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0 AND MIT
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""MSA sparse-attention forward (split partials) decomposed into one Task per CTA; see plan.md."""
+"""MSA sparse-attention forward (split partials) decomposed into one Task per CTA; see records/msa_sparse_atten_fwd/plan.md."""
 
 import inspect
 
@@ -113,7 +113,7 @@ R, W, tensor_map = mk.permission.R, mk.permission.W, mk.permission.tensor_map
 
 
 def _dequant_kv_linked(src, dst, take_src, give_dst, bar_id, count_raw, group_tidx, batch):
-    """The original's `_dequant_kv`, its staging wait and its ready arrive the links' take and give (plan.md).
+    """The original's `_dequant_kv`, its staging wait and its ready arrive the links' take and give (records/msa_sparse_atten_fwd/plan.md).
 
     Convert one staged fp8 KV tile into the bf16 tile the MMA reads.
 
@@ -263,14 +263,14 @@ def _issue_pv(
     p_stage_stride,
     wait_last,
 ):
-    """``original._issue_pv`` with a ``tcgen05.fence::after_thread_sync`` after its late-P wait (the take, plan.md)."""
+    """``original._issue_pv`` with a ``tcgen05.fence::after_thread_sync`` after its late-P wait (the take, records/msa_sparse_atten_fwd/plan.md)."""
     mma_k = _MMA_K[kind]
     steps = N_BLOCK // mma_k
     split_step = SPLIT_P_ARRIVE // mma_k
     with txl.unroll(steps) as ki:
         with txl.if_(ki == split_step), txl.then_():
             wait_last()
-            # Port: the last quarter of P came from the softmax threads' tcgen05.st (plan.md).
+            # Port: the last quarter of P came from the softmax threads' tcgen05.st (records/msa_sparse_atten_fwd/plan.md).
             txl.ptx.tcgen05.fence__after_thread_sync()
         with txl.if_(txl.cuda.elect_sync()), txl.then_():
             txl.ptx[_MMA_CHAIN[kind]](
@@ -743,13 +743,13 @@ def _make_kernel(*, backend_config=None, **config):
         bar_stats_full = txl.MBarrier(pool, O_STAGE)
         bar_stats_empty = txl.MBarrier(pool, O_STAGE)
         tmem_start_addr = pool.alloc((1,), "uint32", align=4)
-        # K and V (plan.md): the MMA's tiles, from the KV warps or, with fp8 staging, from the converting
+        # K and V (records/msa_sparse_atten_fwd/plan.md): the MMA's tiles, from the KV warps or, with fp8 staging, from the converting
         # warpgroup, which takes the staging tile from the KV warps.
         k_link = mk.link(mk.contracts.Mbarrier, bar_k)
         v_link = mk.link(mk.contracts.Mbarrier, bar_v)
         k_tma_link = mk.link(mk.contracts.Mbarrier, bar_k_tma) if k_stage_fp8 else None
         v_tma_link = mk.link(mk.contracts.Mbarrier, bar_v_tma) if v_stage_fp8 else None
-        # P and O between the MMA warp and the softmax warpgroups (plan.md).
+        # P and O between the MMA warp and the softmax warpgroups (records/msa_sparse_atten_fwd/plan.md).
         p_full_link = mk.link(mk.contracts.Mbarrier, bar_p_full)
         p_last_full_link = mk.link(mk.contracts.Mbarrier, bar_p_last_full)
         o_full_link = mk.link(mk.contracts.Mbarrier, bar_o_full)
@@ -939,7 +939,7 @@ def _make_kernel(*, backend_config=None, **config):
 
             bar_k.init(1)
             bar_v.init(1)
-            # The source's expect_tx on the single-shot K/V barriers, the links' arm (plan.md).
+            # The source's expect_tx on the single-shot K/V barriers, the links' arm (records/msa_sparse_atten_fwd/plan.md).
             if k_stage_fp8:
                 bar_k_tma.init(1)
                 with mk.task("kv_arm", block):
@@ -1002,7 +1002,7 @@ def _make_kernel(*, backend_config=None, **config):
         # The split words of group g travel with its Q tile to the MMA warp (handoff g: the load warpgroup's arrive
         # and its TMA boxes), on to the softmax warpgroup with S(g) (handoff g), back to the MMA warp when that
         # warpgroup frees S(g + 2) (handoff g + 2) and to the load warpgroup with Q slot (g + 4) % 2 (handoff g + 4),
-        # which rewrites the slot for group g + 16 (plan.md). Tensor Memory stays with the Task.
+        # which rewrites the slot for group g + 16 (records/msa_sparse_atten_fwd/plan.md). Tensor Memory stays with the Task.
         q_full_link = mk.link(mk.contracts.Mbarrier, bar_q_full)
         s_full_link = mk.link(mk.contracts.Mbarrier, bar_s_full)
         s_empty_link = mk.link(mk.contracts.Mbarrier, bar_s_empty)
@@ -1023,7 +1023,7 @@ def _make_kernel(*, backend_config=None, **config):
         # The softmax warpgroups' Tasks, which their epilogues leave for the statistics' release.
         softmax_task = {}
 
-        # The row metadata's readers: every thread, at its role's start (plan.md); each role works in a Task of
+        # The row metadata's readers: every thread, at its role's start (records/msa_sparse_atten_fwd/plan.md); each role works in a Task of
         # its own.
         attention = mk.task("attention", block)
         attention.__enter__()
@@ -1038,7 +1038,7 @@ def _make_kernel(*, backend_config=None, **config):
         with txl.if_(warp_idx == TOTAL_WARPS - 1), txl.then_():
             # Warp 15 is idle and is NOT gated on cta_valid_work (:991-992).
             # Port: gated like its warpgroup's other three warps; in a CTA past the work list it would be the only
-            # warp of the warpgroup to execute setmaxnreg (plan.md).
+            # warp of the warpgroup to execute setmaxnreg (records/msa_sparse_atten_fwd/plan.md).
             with txl.if_(cta_valid_work != 0), txl.then_():
                 txl.ptx.setmaxnreg.dec.sync.aligned.u32(txl.uint32(NUM_REGS_OTHER))
 
@@ -1266,7 +1266,7 @@ def _make_kernel(*, backend_config=None, **config):
                                                            + gather_idx * 4 * q_load_tile * q_bytes, 4))
                             bar_sync_named(BAR_LOAD_WG, SOFTMAX_THREADS)
                             # Port: the arrive follows the gathers, which read the split words it hands over
-                            # (plan.md).
+                            # (records/msa_sparse_atten_fwd/plan.md).
                             with txl.if_((warp_in_wg == 0) & (lane_idx == 0)), txl.then_():
                                 mk.give(q_full_link, qi_group, at=(slot,), owns=meta_slot(qi_group))
 
@@ -1519,7 +1519,7 @@ def _make_kernel(*, backend_config=None, **config):
                         mk.take(p_full_link, pv_qi, at=(pv_slot, pv_phase), owns=p_head(pv_slot))
                         mk.take(o_empty_link, pv_qi - 2, at=(pv_slot, pv_phase ^ 1),
                                 owns=o_cols(pv_slot, pv_qi >= 2))
-                        # Port: P and the free O slot came from the softmax threads' tcgen05.st/ld (plan.md).
+                        # Port: P and the free O slot came from the softmax threads' tcgen05.st/ld (records/msa_sparse_atten_fwd/plan.md).
                         txl.ptx.tcgen05.fence__after_thread_sync()
                         _issue_pv(
                             pv_slot,
@@ -1589,7 +1589,7 @@ def _make_kernel(*, backend_config=None, **config):
                         mk.take(p_full_link, pv_qi2, at=(pv_slot2, pv_phase2), owns=p_head(pv_slot2))
                         mk.take(o_empty_link, pv_qi2 - 2, at=(pv_slot2, pv_phase2 ^ 1),
                                 owns=o_cols(pv_slot2, pv_qi2 >= 2))
-                        # Port: P and the free O slot came from the softmax threads' tcgen05.st/ld (plan.md).
+                        # Port: P and the free O slot came from the softmax threads' tcgen05.st/ld (records/msa_sparse_atten_fwd/plan.md).
                         txl.ptx.tcgen05.fence__after_thread_sync()
                         _issue_pv(
                             pv_slot2,
@@ -1653,7 +1653,7 @@ def _make_kernel(*, backend_config=None, **config):
             slot = txl.bitwise_and(qi_group, 1)
             phase = udiv_i32(qi_group, 2) & 1
             mk.take(o_full_link, qi_group, at=(slot, phase), owns=o_cols(slot))
-            # Port: O was written by the PV the commit tracks (plan.md).
+            # Port: O was written by the PV the commit tracks (records/msa_sparse_atten_fwd/plan.md).
             txl.ptx.tcgen05.fence__after_thread_sync()
 
             # Decode the packed qsplit once per group into the 2-deep caches; every
@@ -1812,7 +1812,7 @@ def _make_kernel(*, backend_config=None, **config):
                 mk.give(stats_empty_link, qi_group, at=(slot,), owns=())
             softmax_task[stage] = mk.task("softmax", stage)
             softmax_task[stage].__enter__()
-            # Port: this thread's O loads are ordered before the free O slot is published (plan.md).
+            # Port: this thread's O loads are ordered before the free O slot is published (records/msa_sparse_atten_fwd/plan.md).
             txl.ptx.tcgen05.fence__before_thread_sync()
             mk.give(o_empty_link, qi_group, at=(slot,), owns=o_cols(slot))
 
@@ -1901,7 +1901,7 @@ def _make_kernel(*, backend_config=None, **config):
 
                     # ---------------- softmax step (:2186-2352) ----------------
                     mk.take(s_full_link, qi_group, at=(stage, phase), owns=(meta_slot(qi_group), s_cols(stage)))
-                    # Port: S was written by the QK the commit tracks (plan.md).
+                    # Port: S was written by the QK the commit tracks (records/msa_sparse_atten_fwd/plan.md).
                     txl.ptx.tcgen05.fence__after_thread_sync()
                     s_regs = txl.alloc_local((128,), "float32")
                     with txl.unroll(4) as chunk:
@@ -2062,11 +2062,11 @@ def _make_kernel(*, backend_config=None, **config):
                         )
                         with txl.if_(k + 1 == split_idx), txl.then_():
                             txl.ptx.tcgen05.wait__st.sync.aligned()
-                            # Port: the stores are ordered before P is published (plan.md).
+                            # Port: the stores are ordered before P is published (records/msa_sparse_atten_fwd/plan.md).
                             txl.ptx.tcgen05.fence__before_thread_sync()
                             mk.give(p_full_link, qi_group, at=(stage,), owns=p_head(stage))
                     txl.ptx.tcgen05.wait__st.sync.aligned()
-                    # Port: likewise for the last quarter; it also covers the bar_s_empty arrive below (plan.md).
+                    # Port: likewise for the last quarter; it also covers the bar_s_empty arrive below (records/msa_sparse_atten_fwd/plan.md).
                     txl.ptx.tcgen05.fence__before_thread_sync()
                     mk.give(p_last_full_link, qi_group, at=(stage,), owns=p_tail(stage))
 

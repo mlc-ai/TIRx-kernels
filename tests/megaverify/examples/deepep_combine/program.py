@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0 AND MIT
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""DeepEP combine (original.py) decomposed into Tasks. plan.md: why.
+"""DeepEP combine (original.py) decomposed into Tasks. records/deepep_combine/plan.md: why.
 
 Combine kernel:
   load (warp, token)     the elected lane's TMA load of the token into the warp's slot; gives `loaded`
@@ -117,7 +117,7 @@ def _build_combine_kernel(
         launch = mk.link()
         loaded = mk.link(mk.contracts.Mbarrier, _Bar(smem.view("uint64"), SMEM_TOTAL // 8))
         stored = mk.link(mk.contracts.BulkGroup)
-        # The exit grid barrier on the low word of its slot (plan.md, difference 2).
+        # The exit grid barrier on the low word of its slot (records/deepep_combine/plan.md, difference 2).
         exit_word = txl.decl_tensor(
             (1,), "uint32",
             data=txl.reinterpret(ws_u64 + txl.uint64(WS_PORT_SCRATCH + 8), ty=PtrType(PrimType("uint32"))),
@@ -268,7 +268,7 @@ def _build_combine_kernel(
                         with txl.then_():
                             mk.take(stored, i - 1, at=(0,), owns=slot)
                         with txl.else_():
-                            # The warp's first token: no store to drain (plan.md, difference 3).
+                            # The warp's first token: no store to drain (records/deepep_combine/plan.md, difference 3).
                             txl.ptx.cp.async_.bulk.wait_group(0)
                             mk.take(launch, 1, owns=slot)
                     # The TMA's read-only source stays with this task.
@@ -312,7 +312,7 @@ def _build_combine_kernel(
             txl.ptx.cp.async_.bulk.commit_group()
             txl.ptx.cp.async_.bulk.wait_group(0)
             txl.cuda.warp_sync()
-            # Port: every warp's window writes before thread 0's arrival (plan.md, defect of the original).
+            # Port: every warp's window writes before thread 0's arrival (records/deepep_combine/plan.md, defect of the original).
             txl.ptx.bar.sync(txl.uint32(0), txl.uint32(NUM_THREADS))
             with txl.if_(thread_idx == 0), txl.then_():
                 mk.give(sent, 0, at=(0, num_sms), flip=sm_idx == 0, owns=window_share())
@@ -408,7 +408,7 @@ def _build_reduce_epilogue_kernel(
                         mk.take(stored, token_idx - epi_stride, at=(0,), owns=previous)
                         mk.give(launch, 0, owns=previous[1])
                     with txl.else_():
-                        # The warp's first token: no store to drain (plan.md, difference 3).
+                        # The warp's first token: no store to drain (records/deepep_combine/plan.md, difference 3).
                         txl.ptx.cp.async_.bulk.wait_group(0)
                         mk.take(launch, 1, owns=store(token_idx, lane == 0)[0])
 

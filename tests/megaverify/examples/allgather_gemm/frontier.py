@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""Acceptance frontiers for AllGather + GEMM (one rank; plan.md, Scope).
+"""Acceptance frontiers for AllGather + GEMM (one rank; records/allgather_gemm/plan.md, Scope).
 
 A kernel is built at import time for one (M, N, K, world_size): the source executes its file under the
 specialization environment (``load_specialized_module``). The frontiers are internal specializations: the model
@@ -78,7 +78,7 @@ def _removed(marker):
 
 
 # The original's benchmark rows (model shapes), timed at one PE: TP1, and a TP4 rank's GEMM with the gathered rows
-# and semaphores given (plan.md, Scope).
+# and semaphores given (records/allgather_gemm/plan.md, Scope).
 _BENCH = (
     case("bench_tp1_qwen3_8b", M=8192, N=24576, K=4096, sms=148),
     case("bench_tp4_qwen3_8b", M=8192, N=24576, K=4096, world_size=4, sms=148),
@@ -140,7 +140,10 @@ class AllgatherGemm(Example):
     pressure = _PRESSURE
     cost = _COST
     bench = _BENCH
-    gpu_skip = {}
+    # The original's run_test takes the model shapes only (derive_config); the frontiers are single-rank
+    # specializations.
+    gpu_skip = {c["label"]: "run_test takes the model shapes only" for c in (*_SMALL, *_LARGE, *_PRESSURE)
+                if (c["M"], c["N"], c["K"]) not in original._SUPPORTED_SHAPES}
     faults = {
         # ---- the repairs (the original's defects) ----
         # CTA 1's producer arrives on no ab_full generation (the source).
@@ -243,7 +246,7 @@ class AllgatherGemm(Example):
             "A": A,
             "B": _fp16(rng, (m.LOCAL_N, m.K)),
             "ag_out": gathered,
-            # The host all-gather has set every peer's word (plan.md, Scope).
+            # The host all-gather has set every peer's word (records/allgather_gemm/plan.md, Scope).
             "semaphore": np.ones(m.WORLD_SIZE, np.uint64),
             "out": np.zeros((m.M, m.LOCAL_N), np.float16),
             "profiler_buffer": np.zeros(m.PROFILER_BUFFER_SIZE, np.uint64),
@@ -253,28 +256,6 @@ class AllgatherGemm(Example):
             "gemm_tail": tail,
         }
         return {key: aligned_copy(value) for key, value in values.items()}
-
-    def gpu_inputs(self, c):
-        import torch
-
-        return {k: torch.from_numpy(np.ascontiguousarray(v)).cuda() for k, v in self.checker_inputs(c).items()}
-
-    def gpu_launch(self, c, x):
-        import torch
-
-        from mvtools import compare
-
-        out = torch.zeros_like(x["out"])
-        queue = {k: x[k].clone() for k in ("gemm_task_types", "gemm_task_idxs", "gemm_head", "gemm_tail")}
-
-        def reset():
-            # The queue the kernel consumes (the original's _Case.reset).
-            for k, v in queue.items():
-                v.copy_(x[k])
-
-        args = (x["A"], x["B"], x["ag_out"], x["semaphore"], out, x["profiler_buffer"], queue["gemm_task_types"],
-                queue["gemm_task_idxs"], queue["gemm_head"], queue["gemm_tail"])
-        return compare.Launch(args, {"out": out}, reset=reset, keep=(x, queue))
 
     def checker_options(self, c):
         return {"num_sm": c["sms"],

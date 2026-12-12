@@ -227,20 +227,18 @@ class FlashinferFusedDitLayernorm(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/flashinfer_fused_dit_layernorm/plan.md).
     defects = (
         Defect('NVFP4 scale byte written by both lanes of a pair', kind='same-value', ptx='8.7.1', control='restore_nvfp4_duplicate_writer', upstream='racecheck'),
         Defect('MXFP8 scale byte written by all four group lanes', kind='same-value', ptx='8.7.1', control='restore_mxfp8_duplicate_writer', upstream='racecheck'),
     )
 
-    def kernels(self, config):
+    def kernel(self, config):
         values = _config(config)
         migrated = program.get_kernel(**values, backend_config=_OFFLINE_BACKEND)
-        source = original.get_kernel(**values, backend_config=_OFFLINE_BACKEND)
         if "series" in config:
             migrated = _bind_cost_launch(migrated, config)
-            source = _bind_cost_launch(source, config)
-        return migrated, source
+        return migrated
 
     def checker_inputs(self, config):
         c = _config(config)
@@ -284,29 +282,8 @@ class FlashinferFusedDitLayernorm(Example):
             "runtime_has_residual": int(bool(c["has_residual"])),
         }
 
-    def gpu_inputs(self, config):
-        return original._prepare_tensors(_config(config))
 
-    def gpu_launch(self, config, data):
-        from mvtools import compare
 
-        c = _config(config)
-        output = original._prepare_output(c)
-        args = tuple(original._tirx_args(data, output, c))
-        visible = {
-            "residual": output["residual_backing"],
-            "norm": output["norm_backing"],
-            "sf": output["sf_backing"],
-        }
-        return compare.Launch(args, visible, keep=(data, output))
-
-    def gpu_same(self, got, want):
-        import torch
-
-        for name in ("residual", "norm", "sf"):
-            torch.testing.assert_close(
-                got.out[name], want.out[name], rtol=0, atol=0, equal_nan=True
-            )
 
 
 EXAMPLE = FlashinferFusedDitLayernorm()

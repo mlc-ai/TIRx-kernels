@@ -79,7 +79,7 @@ _COST = tuple({**case(f"cost_{s}", s, s, s), "series": "MNK", "size": s} for s i
 
 
 def _upstream(case):
-    """Upstream verdicts on the original (plan.md, defect of the original): Racecheck reports the accumulator race
+    """Upstream verdicts on the original (records/nvfp4_gemm/plan.md, defect of the original): Racecheck reports the accumulator race
     wherever a cluster reuses the accumulator; Synccheck, without the overlapped epilogue, a tmem_pipe.full wait
     overtaken by the next generation. The marker-erased program is clean."""
     if case["label"] not in _REUSED:
@@ -163,7 +163,7 @@ _FAULTS = {
         "reg_bf16_words[pair], reg_f32[pair * 2 + 1], reg_f32[pair * 2]",
         "reg_bf16_words[pair], reg_f32[pair * 2], reg_f32[pair * 2 + 1]",
         {"default_sms2": {"verdict": "numerical", "pattern": "^Task epilogue "}}),
-    # The accumulator repair undone piece by piece (plan.md).
+    # The accumulator repair undone piece by piece (records/nvfp4_gemm/plan.md).
     "release_at_source_overlap": _overlap_release_at_source(),
     "release_at_source_no_overlap": Fault(
         "                    txl.cuda.warpgroup_sync(1)\n                    release_accumulator()\n",
@@ -223,7 +223,7 @@ class Nvfp4Gemm(Example):
     cost = _COST
     bench = _BENCH
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/nvfp4_gemm/plan.md).
     defects = (
         Defect("tmem_empty released before warps 5-7 finish their tcgen05.ld", kind="async", ptx="9.7.17.8.5",
                control="release_at_source_overlap", upstream="racecheck"),
@@ -266,23 +266,7 @@ class Nvfp4Gemm(Example):
             "alpha": np.ones(1, dtype=np.float32),
         }
 
-    def gpu_inputs(self, case):
-        return original.prepare_data(case["M"], case["N"], case["K"])
 
-    def gpu_launch(self, case, data):
-        import torch
-
-        from mvtools import compare
-
-        a, b, sfa, sfb, alpha, _ = data
-        m, n, k = case["M"], case["N"], case["K"]
-        # The output starts at 0xA5: a byte the kernel does not write compares unequal.
-        out = torch.empty((m, n), dtype=torch.bfloat16, device="cuda")
-        out.view(torch.uint8).fill_(0xA5)
-        alpha_tensor = torch.tensor([float(alpha)], dtype=torch.float32, device="cuda")
-        with configured(case):
-            maps = original._build_tensor_maps(m, n, k, a, b, sfa, sfb, out)
-        return compare.Launch((*[d.ptr for d in maps], alpha_tensor), {"d": out}, keep=(data, maps, alpha_tensor))
 
 
 EXAMPLE = Nvfp4Gemm()

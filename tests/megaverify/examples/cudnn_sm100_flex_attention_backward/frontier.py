@@ -154,46 +154,6 @@ def _plan(c):
             "cu_k_blocks": cu_k_blocks}
 
 
-def _check_planner(c, prepared):
-    """The GPU's plan (cuDNN's planner, ``data.prepare_data``) as the launch passes it equals ``_plan``'s, which MK
-    checks: else AssertionError (the GPU case fails). The planner's offsets carry one more entry (the total), and
-    ``cu_k_blocks`` is read only with varlen (without, the GPU passes none)."""
-    import torch
-
-    from tirx_kernels.ported.cudnn.flex_attention._flex_attention_backward_sm100 import data
-
-    nested, inputs = prepared["inputs"]["outer"].bwd_tensors, prepared["inputs"]
-    want = _plan(c)
-    q_lengths, k_lengths = _lengths(c)
-    prefix = lambda xs: np.asarray([sum(xs[:i]) for i in range(len(xs) + 1)], np.int32)  # noqa: E731
-    want["cu_q"], want["cu_k"] = (prefix(q_lengths), prefix(k_lengths)) if c["varlen"] else ([0], [0])
-    want["sequence_desc"] = want["work_desc"] = [0]
-    got = {"cu_q": inputs["cu_q"], "cu_k": inputs["cu_k"], "partial_count": nested.mask_block_cnt,
-           "partial_index": nested.mask_block_idx, "full_count": nested.full_block_cnt,
-           "full_index": nested.full_block_idx, "dq_write_order": nested.dq_write_order,
-           "dq_write_order_full": nested.dq_write_order_full, "partial_offset": nested.mask_block_offset,
-           "full_offset": nested.full_block_offset, "packed_mask": nested.mask_block_masks,
-           "sequence_desc": nested.sequence_desc, "work_desc": nested.fwd_work_desc}
-    if c["varlen"]:
-        got["cu_k_blocks"] = nested.cu_total_m_blocks
-    else:
-        del want["cu_k_blocks"]
-    if not c["deterministic"]:
-        # The planner leaves the ranks unwritten (dq_order_format "none"); the kernel reads them only when deterministic.
-        for name in ("dq_write_order", "dq_write_order_full"):
-            del got[name]
-    wrong = []
-    for name, value in got.items():
-        dtype = torch.uint32 if name == "packed_mask" else torch.int32
-        g = data._tensor_or_dummy(value, dtype=dtype).cpu().view(torch.int32).numpy()
-        w = np.asarray(want[name]).astype(np.uint32 if name == "packed_mask" else np.int32).view(np.int32)
-        extra = 1 if name.endswith("_offset") and g.size == w.size + 1 else 0
-        if g.size != w.size + extra or not np.array_equal(g[: w.size], w):
-            wrong.append(f"{name} (GPU {g.size}, checker {w.size})")
-    if wrong:
-        raise AssertionError("the GPU planner's arrays differ from the checker's: " + ", ".join(wrong))
-
-
 def _values(rng, n, dtype):
     numpy_type = ml_dtypes.bfloat16 if dtype == "bfloat16" else np.float16
     return aligned_copy((0.125 * rng.standard_normal(n, dtype=np.float32)).astype(numpy_type))
@@ -274,7 +234,7 @@ _BENCH = {c["label"]: c for c in spec.BENCH_CONFIGS}
 # The original's benchmark shapes MK can run (4096 to 16385 keys): every closed source plan of the one-CTA kernel
 # (p16 causal, p18 document, p20 local, p24 tree, p26 task-major tree, p36 batched sink), its varlen schedules
 # (p17 descending K, p34 head-major, p35 plain), GQA task-major (p33), and the cooperative kernels' coverage rows
-# (p40-p47). The 131072-token rows are beyond the checker's time limit (plan.md, Known gaps).
+# (p40-p47). The 131072-token rows are beyond the checker's time limit (records/cudnn_sm100_flex_attention_backward/plan.md, Known gaps).
 # Rows that took over 200 s run half their heads (fewer CTAs; the same keys and queries a CTA, so the same edges and
 # ring wraps a CTA, and the GQA ratio kept where there is one).
 _HALF_HEADS = {"p17": (4, 1), "p33": (4, 1), "p34": (2, 2), "p35": (4, 1), "p41": (4, 1), "p43": (4, 1),
@@ -318,7 +278,7 @@ G, C, D = "d64_causal_mha", "c128_causal_mha", "c192_causal_mha"
 CDET = "c192_det_gqa2_mixed"
 
 _FAULTS = {
-    # ---- the repairs (plan.md, changes 2-9): one site per (kernel, situation, mechanism) of each change ----
+    # ---- the repairs (records/cudnn_sm100_flex_attention_backward/plan.md, changes 2-9): one site per (kernel, situation, mechanism) of each change ----
     'g_mma_fence_dv': warned(Fault('                mk.take(s_empty_link, s_prod.stage, at=(s_prod.stage, s_prod.phase ^ 1), owns=s_cols)\n                txl.ptx.tcgen05.fence__after_thread_sync()\n                _mma_tmem_chain(t_dv, t_s, d_do_mn, id_dv, v_transpose_step, txl.uint32(0), elected)',
         '                mk.take(s_empty_link, s_prod.stage, at=(s_prod.stage, s_prod.phase ^ 1), owns=s_cols)\n                _mma_tmem_chain(t_dv, t_s, d_do_mn, id_dv, v_transpose_step, txl.uint32(0), elected)', {G: _ERROR}), 'W-tcgen'),
     'g_mma_fence_last_dk': warned(Fault('                mk.take(ds_full_link, ds_cons.stage, at=(ds_cons.stage, ds_cons.phase), owns=(ds_smem,) + dp_cols)\n                txl.ptx.tcgen05.fence__after_thread_sync()\n                _mma_tmem_chain(',
@@ -348,7 +308,7 @@ _FAULTS = {
     'c_compute_fence_dkdv_loaded': warned(Fault('                            mk.give(kv_order, kv_handoff + txl.int64(1), at=(kv_sem_index, kv_lock + txl.int32(1)),\n                                    owns=(), weight=1)\n                    txl.ptx.tcgen05.fence__before_thread_sync()\n                    with txl.if_(txl.lane_id() == txl.int32(0)), txl.then_():',
         '                            mk.give(kv_order, kv_handoff + txl.int64(1), at=(kv_sem_index, kv_lock + txl.int32(1)),\n                                    owns=(), weight=1)\n                    with txl.if_(txl.lane_id() == txl.int32(0)), txl.then_():', {C: _ERROR}), 'W-tcgen'),
 
-    # ---- the original's cross-CTA scope (plan.md): its arrivals on the peer's barriers and the waits for them ----
+    # ---- the original's cross-CTA scope (records/cudnn_sm100_flex_attention_backward/plan.md): its arrivals on the peer's barriers and the waits for them ----
     # ---- the links ----
     # The loader overwrites a Q stage without waiting for q_empty; the MMA reads Q without waiting for q_full.
     "g_no_q_empty_take": Fault("""                mk.take(q_empty_link, edge, at=(q_prod.stage, q_prod.phase ^ 1),
@@ -408,6 +368,10 @@ _FAULTS = {
 
 class CudnnSm100FlexAttentionBackward(Example):
     original, program = original, program
+
+    def gpu_entry(self, case):
+        """The public module, whose run_test the GPU test runs."""
+        return spec
     backend = _OFFLINE_BACKEND
     small = _SMALL_CASES
     large = _LARGE_CASES
@@ -514,108 +478,6 @@ class CudnnSm100FlexAttentionBackward(Example):
         scale = 1.0 / math.sqrt(d) if c["softmax_scale"] is None else float(c["softmax_scale"])
         data["softmax_scale"] = np.float32(scale)
         return data
-
-    def gpu_inputs(self, config):
-        """The source's inputs; on a frontier (checker or pressure case) its plan must equal the checker's
-        (``_check_planner``)."""
-        from tirx_kernels.ported.cudnn.flex_attention._flex_attention_backward_sm100 import data
-
-        prepared = data.prepare_data(**self.arguments(config))
-        if config["label"] in {c["label"] for c in self.CHECKER_CASES + self.PRESSURE_CASES}:
-            _check_planner(self.arguments(config), prepared)
-        state = prepared["tirx"]
-        # The workspace as the main kernel receives it (the row statistics in, zero accumulators), and fresh
-        # outputs: every launch starts from copies of these.
-        prepared["pristine"] = {name: state[name].clone() for name in ("combined_storage", "dk_storage", "dv_storage")}
-        return prepared
-
-    def gpu_launch(self, config, prepared):
-        """One launch of the main kernel on fresh copies of the workspace, the outputs (and their TensorMaps) and
-        the semaphores, as data.target_launch passes them."""
-        import torch
-
-        from mvtools import compare
-        from tirx_kernels.ported.cudnn.flex_attention._flex_attention_backward_sm100 import data
-
-        c = prepared["config"]
-        state, inputs = prepared["tirx"], prepared["inputs"]
-        nested = inputs["outer"].bwd_tensors
-        maps = dict(prepared["tensor_maps"])
-        storage = {name: value.clone() for name, value in prepared["pristine"].items()}
-        count = state["combined"].numel()
-        combined = storage["combined_storage"][data._REDZONE_ELEMENTS : data._REDZONE_ELEMENTS + count]
-        outputs = {}
-        for name in ("dk", "dv"):
-            n = state[name].numel()
-            outputs[name] = storage[name + "_storage"][data._REDZONE_ELEMENTS : data._REDZONE_ELEMENTS + n].view(
-                state[name].shape)
-        d, dv = int(c["head_dim"]), int(c["head_dim_v"])
-        exact_mha = int(c["num_q_heads"]) == int(c["num_kv_heads"]) and d % 16 == 0 and dv % 16 == 0
-        if exact_mha and not c["varlen"]:
-            for name, width in (("dk", d), ("dv", dv)):
-                maps[name] = data._output_tensormap(outputs[name], width, int(c["seqlen_kv"]),
-                                                    int(c["num_kv_heads"]), c["dtype"])
-        semaphores = tuple(None if state.get(name) is None else torch.zeros_like(state[name])
-                           for name in ("dq_semaphore", "dk_semaphore", "dv_semaphore"))
-        dummy_i32 = torch.zeros((1,), dtype=torch.int32, device="cuda")
-        dummy_u32 = torch.zeros((1,), dtype=torch.uint32, device="cuda")
-
-        def flat(value, dtype=torch.int32):
-            return data._tensor_or_dummy(value, dtype=dtype, dummy=dummy_u32 if dtype == torch.uint32 else dummy_i32)
-
-        tail = (flat(inputs["cu_q"]), flat(inputs["cu_k"]), flat(nested.mask_block_cnt), flat(nested.mask_block_idx),
-                flat(nested.full_block_cnt), flat(nested.full_block_idx), flat(nested.cu_total_m_blocks),
-                flat(nested.dq_write_order), flat(nested.dq_write_order_full), flat(nested.mask_block_offset),
-                flat(nested.full_block_offset), flat(nested.mask_block_masks, torch.uint32),
-                flat(nested.sequence_desc), flat(nested.fwd_work_desc),
-                *(flat(semaphore) for semaphore in semaphores), combined, inputs["scale"])
-        names = ("q", "qt", "k", "kt", "v", "do", "dot", "dv", "dk") if _cooperative(c) else (
-            "q", "k", "v", "do", "dv", "dk")
-        args = (*(maps[name].ptr for name in names), outputs["dk"].reshape(-1), outputs["dv"].reshape(-1), *tail)
-        out = {"workspace": storage["combined_storage"], "dk": storage["dk_storage"], "dv": storage["dv_storage"]}
-        out.update({name: semaphore for name, semaphore in zip(("dq_semaphore", "dk_semaphore", "dv_semaphore"),
-                                                                   semaphores) if semaphore is not None})
-        # A launch of the same buffers again (timing) starts from zeroed semaphores, as each call of the original's
-        # host code does: the original waits for its turn with `==`, so a word left from the previous launch never
-        # matches and the wait spins forever (the port waits with `>=`).
-        def reset():
-            for semaphore in semaphores:
-                if semaphore is not None:
-                    semaphore.zero_()
-
-        return compare.Launch(args, out, reset=reset, keep=(prepared, maps, storage, semaphores))
-
-    def gpu_same(self, got, want):
-        """Byte for byte, but where the original's own result depends on the order of floating-point additions from
-        several CTAs, when not deterministic: the dQ accumulator (bulk reduce-adds of every key block's CTA) always,
-        the dK and dV accumulators under GQA (the query heads of a group). Two runs of the original differ there;
-        those words agree within 2^-16 of the field's largest magnitude (fp32 reorderings of a few hundred terms)."""
-        import torch
-
-        prepared = got.keep[0]
-        c, state = prepared["config"], prepared["tirx"]
-        gqa = int(c["num_q_heads"]) > int(c["num_kv_heads"])
-        ordered = set()
-        if not c["deterministic"]:
-            ordered = {"dq"} | ({"dk", "dv"} if gqa else set())
-        for name, w in want.out.items():
-            g = got.out[name]
-            assert g.shape == w.shape, name
-            if name != "workspace" or not ordered:
-                assert torch.equal(g.view(torch.uint8), w.view(torch.uint8)), name
-                continue
-            from tirx_kernels.ported.cudnn.flex_attention._flex_attention_backward_sm100 import data
-
-            at = data._REDZONE_ELEMENTS
-            bases = {"dq": state["dq_base"], "dk": state["dk_base"], "dv": state["dv_base"]}
-            ends = {"dq": state["dk_base"], "dk": state["dv_base"], "dv": state["combined"].numel()}
-            exact = torch.ones_like(w, dtype=torch.bool)
-            for field in ordered:
-                a, b = at + bases[field], at + ends[field]
-                exact[a:b] = False
-                bound = 2.0**-16 * float(w[a:b].abs().max())
-                assert bool(((g[a:b] - w[a:b]).abs() <= bound).all()), f"{field}: beyond the original's ordering spread"
-            assert torch.equal(g[exact].view(torch.uint8), w[exact].view(torch.uint8)), "workspace"
 
 
 EXAMPLE = CudnnSm100FlexAttentionBackward()

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import asdict
+import importlib
 import os
 from pathlib import Path
 import sys
@@ -24,6 +25,7 @@ import numpy as np
 from examples.example import Defect, Example, covering
 from tirx_kernels.ported.deepgemm import sm100_fp8_fp4_mega_moe as O
 from tirx_kernels.ported.deepgemm._sm100_fp8_fp4_mega_moe import kernel as original_kernel
+from . import program as program_module
 from .program_impl import kernel as program_kernel, spec as S
 
 
@@ -60,7 +62,6 @@ _PRESSURE_CASES = (
 )
 
 _T1, _T97, _SHARED, _SM148, _WRAP = (c["label"] for c in _CHECKER_CASES)
-_FRONTIERS = {c["label"]: c for c in _CHECKER_CASES + _PRESSURE_CASES}
 
 
 def _topk_idx(c, rows):
@@ -74,7 +75,7 @@ def _topk_idx(c, rows):
 # A control: the program's kernel source with each edit applied (every occurrence of ``old`` inside the section from
 # ``start`` to ``end``; None: the file's start or end, ``expected`` occurrences), and its frontiers.
 _FAULT_EDITS = {
-    # ---- the repairs undone (plan.md, the defects of the original) ----
+    # ---- the repairs undone (records/mega_moe/plan.md, the defects of the original) ----
     # The L1 / L2 ring-empty increments back to the source's relaxed red (no release): fault_kernel patches the
     # two Counters' give (S1 ring reuse).
     "l1_l2_freed_relaxed_red": ((_WRAP,), (
@@ -86,7 +87,7 @@ _FAULT_EDITS = {
          "        l1_freed.contract.relaxed_fault = l2_freed.contract.relaxed_fault = True  # validation fault\n", 1),)),
     "no_tmem_release_fence": ((_T97,), tuple(
         (None, None,
-         " " * indent + "# Orders this lane's TMEM loads before its arrival; the original has no fence (plan.md).\n"
+         " " * indent + "# Orders this lane's TMEM loads before its arrival; the original has no fence (records/mega_moe/plan.md).\n"
          + " " * indent + "txl.ptx.tcgen05.fence__before_thread_sync()\n",
          " " * indent + "pass  # validation fault: no tcgen05.fence::before_thread_sync\n", 2)
         for indent in (36, 40))),
@@ -217,8 +218,6 @@ _GPU_BENCH_CASES = tuple(c for c in _GPU_CASES
                          if not c["collect_stats"] and c["label"].removesuffix("_no_stats") in _BENCH_LABELS)
 # Cross-launch state is part of the source's launcher contract: one workspace and cumulative statistics,
 # alternating original and port.
-_REUSE_LABELS = {c["label"] for c in _GPU_CASES[:4]}
-_GROUP = []
 
 
 def _as_gpu(case):
@@ -247,34 +246,20 @@ _GPU_ONLY = covering(_GPU_CASES, pairs=("collect_stats", "num_shared_experts"),
                      view=_gpu_view)
 
 
-def _single_rank_group():
-    import atexit
-    import tempfile
-
-    import torch
-    import torch.distributed as dist
-
-    if not _GROUP:
-        if dist.is_initialized():
-            if dist.get_world_size() != 1:
-                raise RuntimeError("The paired single-rank adapter requires world_size=1")
-        else:
-            directory = tempfile.TemporaryDirectory(prefix="mk-megamoe-rank0-")
-            _GROUP.append(directory)
-            dist.init_process_group("nccl", init_method=Path(directory.name, "init").as_uri(),
-                                    world_size=1, rank=0, device_id=torch.device("cuda", 0))
-            atexit.register(dist.destroy_process_group)
-        _GROUP.insert(0, dist.new_group([0]))
-    return _GROUP[0]
-
-
 class MegaMoe(Example):
     original, program = original_kernel, program_kernel
+
+    def call(self, function, case, ours=True, **kwargs):
+        """program.py's own ``function`` (it runs program_impl's kernel), or the original's public module's, with the
+        case's SM count; both build the kernel without statistics."""
+        module = program_module if ours else importlib.import_module("tirx_kernels.ported.deepgemm.sm100_fp8_fp4_mega_moe")
+        with _sms(case.get("sms")):
+            return getattr(module, function)(**_gpu_config(case), backend_config=self.backend, **kwargs)
     small = _CHECKER_CASES
     pressure = _PRESSURE_CASES
     gpu_only = _GPU_ONLY
     FAULTS = _FAULT_CASES
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/mega_moe/plan.md).
     defects = (
         Defect('l1/l2 ring-empty counters use relaxed red, no release', kind='sync', ptx='8.7.1',
                control='l1_l2_freed_relaxed_red'),
@@ -291,11 +276,11 @@ class MegaMoe(Example):
     )
     bench = _GPU_BENCH_CASES
 
-    def kernels(self, c):
+    def kernel(self, c):
         config = _config(c)
         with _sms(c["sms"]):
             args = dict(asdict(config), collect_stats=c["stats"], emit_nvl_barrier_timeout_printf=False)
-            return program_kernel.get_kernel(**args), original_kernel.get_kernel(**args)
+            return program_kernel.get_kernel(**args)
 
     def checker_inputs(self, c):
         config = _config(c)
@@ -439,121 +424,6 @@ class MegaMoe(Example):
     @property
     def GPU_CASES(self):
         return tuple(_as_gpu(c) for c in super().GPU_CASES)
-
-    def gpu_kernels(self, case):
-        kwargs = {**_gpu_config(case), "collect_stats": case["collect_stats"]}
-        if case["label"] in _FRONTIERS:
-            kwargs["emit_nvl_barrier_timeout_printf"] = False  # the checker's build
-        with _sms(case.get("sms")):
-            return program_kernel.get_kernel(**kwargs), original_kernel.get_kernel(**kwargs)
-
-    def gpu_inputs(self, case):
-        with _sms(case.get("sms")):
-            return self._gpu_inputs(case)
-
-    def _gpu_inputs(self, case):
-        import weakref
-        from unittest import SkipTest
-
-        import torch
-
-        from tirx_kernels.ported.deepgemm._sm100_fp8_fp4_mega_moe import data as D
-
-        try:
-            deep_gemm, _ = D.load_deep_gemm_mega()
-        except SkipTest as exc:
-            raise RuntimeError(f"MegaMoE reference dependency is required: {exc}") from exc
-        config = O._make_config(**_gpu_config(case))
-        # DeepGEMM sizes the symmetric buffer's ring and runs the reference with its own SM count: the case's.
-        num_sms = deep_gemm.get_num_sms()
-        if case.get("sms") is not None:
-            deep_gemm.set_num_sms(case["sms"])
-        try:
-            value = D.create_case(deep_gemm, config, _single_rank_group(), 0, 1)
-            weakref.finalize(value, value.symm_buffer.destroy)
-            frontier = _FRONTIERS.get(case["label"])
-            if frontier is not None:
-                # The frontier's routing (checker_inputs); create_case derives nothing else from it.
-                value.topk_idx.copy_(torch.from_numpy(_topk_idx(frontier, config.num_tokens))
-                                     .reshape(value.topk_idx.shape))
-            initial_stats = torch.arange(config.num_experts_per_rank, dtype=torch.int32, device="cuda")
-            expected_stats = initial_stats.clone()
-            reference = D.run_deepgemm_reference(value, expected_stats if case["collect_stats"] else None)
-            torch.cuda.synchronize()
-        finally:
-            deep_gemm.set_num_sms(num_sms)
-        return dict(case=value, reference=reference, expected_stats=expected_stats, initial_stats=initial_stats)
-
-    def gpu_launch(self, case, x):
-        with _sms(case.get("sms")):
-            return self._gpu_launch(case, x)
-
-    def _gpu_launch(self, case, x):
-        from mvtools import compare
-
-        from tirx_kernels.ported.deepgemm._sm100_fp8_fp4_mega_moe import data as D, spec as OS
-
-        value = x["case"]
-        stats = x["initial_stats"].clone()
-        value.cumulative_local_expert_recv_stats = stats if case["collect_stats"] else None
-        # The invocation compiles the original only to build its arguments; the compared kernels are compare.compiled's.
-        # Its default nvcc path fails under CUDA 13 (`nvcc --fatbin -arch sm_100a` also builds compute_100, where
-        # tcgen05 is invalid), so it compiles with NVRTC for this GPU's architecture.
-        invocation = OS._prepare_tirx_invocation(
-            value, backend_config={"cuda": {**self.backend["cuda"], "compiler": "nvrtc"}})
-        invocation.cumulative_local_expert_recv_stats = stats
-        maps = invocation.tensor_maps
-        names = ("l1_acts", "l1_acts_sf", "l1_weights", "l1_weights_sf", "l1_output",
-                 "l2_acts", "l2_acts_sf", "l2_weights", "l2_weights_sf",
-                 "shared_l1_acts", "shared_l1_acts_sf", "shared_l1_weights",
-                 "shared_l1_weights_sf", "shared_l1_output", "shared_l2_acts",
-                 "shared_l2_acts_sf", "shared_l2_weights", "shared_l2_weights_sf")
-        args = [invocation.y.view(-1), stats, value.symm_buffer.buffer,
-                *invocation.symm_buffer_offsets,
-                *(maps["tensor_map_" + name].ptr for name in names),
-                value.config.num_tokens, value.rank_idx]
-
-        def reset():
-            # A correctness invocation starts from independently reset protocol state;
-            # both implementations see the same buffers and the same preparation.
-            value.symm_buffer.buffer.zero_()
-            D._copy_inputs_into_symm_buffer(value)
-            invocation.y.fill_(float("nan"))
-            stats.copy_(x["initial_stats"])
-
-        return compare.Launch(args, {"out": invocation.y, "stats": stats}, reset=reset, keep=(x, invocation))
-
-    def gpu_same(self, got, want):
-        import torch
-
-        from mvtools import compare
-
-        compare.same_bytes(got, want)
-        x = got.keep[0]
-        torch.testing.assert_close(got.out["out"], x["reference"], atol=0, rtol=0)
-        torch.testing.assert_close(got.out["stats"], x["expected_stats"], atol=0, rtol=0)
-
-    def gpu_test(self, case):
-        super().gpu_test(case)
-        if case["label"] in _REUSE_LABELS:
-            self._ordered_workspace_reuse(case)
-
-    def _ordered_workspace_reuse(self, case):
-        import torch
-
-        from mvtools import compare
-
-        ours, original = compare.compiled(self.gpu_kernels, case)
-        x = self.gpu_inputs(case)
-        invocation = self.gpu_launch(case, x)
-        invocation.reset()
-        increment = x["expected_stats"] - x["initial_stats"]
-        for step, executable in enumerate((original, ours, ours, original, ours, original), start=1):
-            invocation.out["out"].fill_(float("nan"))
-            executable(*invocation.args)
-            torch.cuda.synchronize()
-            torch.testing.assert_close(invocation.out["out"], x["reference"], atol=0, rtol=0)
-            torch.testing.assert_close(invocation.out["stats"], x["initial_stats"] + increment * step, atol=0, rtol=0)
 
 
 EXAMPLE = MegaMoe()

@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""FlashInfer selective-state-update MTP horizontal kernel decomposed into Tasks; see plan.md."""
+"""FlashInfer selective-state-update MTP horizontal kernel decomposed into Tasks; see records/flashinfer_mamba_ssu_mtp_horizontal/plan.md."""
 
 from typing import Any
 
@@ -270,7 +270,7 @@ def get_kernel(*, backend_config=None, **kwargs: Any):
         full = txl.MBarrier(smem, 2, leader=True)
         out_ready = txl.MBarrier(smem, 1, leader=True)
         with txl.if_(txl.thread_id() == 0), txl.then_():
-            # Port (plan.md): each ring barrier counts only its givers (the source also counted its waiters' arrivals).
+            # Port (records/flashinfer_mamba_ssu_mtp_horizontal/plan.md): each ring barrier counts only its givers (the source also counted its waiters' arrivals).
             empty.init(128)
             full.init(1)
             out_ready.init(128)
@@ -371,7 +371,7 @@ def get_kernel(*, backend_config=None, **kwargs: Any):
                 txl.ptx.st.shared.b32(
                     s_dt.ptr_to([flat_thread]), txl.reinterpret(dt_value, ty="uint32")
                 )
-            # Port (plan.md): the threads below NTOKENS stored the dt values, which the other warps read after this
+            # Port (records/flashinfer_mamba_ssu_mtp_horizontal/plan.md): the threads below NTOKENS stored the dt values, which the other warps read after this
             # barrier (the source ordered them by every update thread's arrival on full).
             txl.ptx.bar.sync(txl.cast(1, "uint32"), txl.uint32(128))
 
@@ -490,7 +490,7 @@ def get_kernel(*, backend_config=None, **kwargs: Any):
                                 group_words, seed_lo, seed_hi, counter, PHILOX_ROUNDS=PHILOX_ROUNDS
                             )
                             with txl.unroll(4) as random_word:
-                                # Port: cvt.rs.f16x2 takes rbits with zero reserved bits (plan.md).
+                                # Port: cvt.rs.f16x2 takes rbits with zero reserved bits (records/flashinfer_mamba_ssu_mtp_horizontal/plan.md).
                                 txl.ptx.mov.b32(
                                     random_words[random_group * 4 + random_word],
                                     txl.bitwise_and(group_words[random_word], txl.uint32(0x1FFF1FFF)),
@@ -852,7 +852,7 @@ def get_kernel(*, backend_config=None, **kwargs: Any):
                 with txl.if_(lane == 0), txl.then_():
                     if not IS_PAD:
                         # Port: the update threads read a reused stage through the generic proxy; the TMA
-                        # overwrites it through the async proxy (plan.md).
+                        # overwrites it through the async proxy (records/flashinfer_mamba_ssu_mtp_horizontal/plan.md).
                         if NUM_TMA_LOADS > 2:
                             with txl.if_(tl >= 2), txl.then_():
                                 txl.ptx.fence.proxy.async_.shared__cta()

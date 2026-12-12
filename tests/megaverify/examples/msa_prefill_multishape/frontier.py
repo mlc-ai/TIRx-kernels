@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
 """Acceptance frontiers for the MSA sparse-attention prefill (union route; prep, main and combine of the reverse
-route); see plan.md."""
+route); see records/msa_prefill_multishape/plan.md."""
 
 from __future__ import annotations
 
@@ -248,106 +248,6 @@ def launch_inputs(config, t=None):
     return [prep, main, combine]
 
 
-# ---------------------------------------------------------------------------------------------------------------
-# The GPU: setup's launch arguments from prepare_data's tensors (a frontier's numpy tensors, uploaded, or the
-# original's prepare_data for a benchmark row), every output and intermediate fresh.
-# ---------------------------------------------------------------------------------------------------------------
-_TORCH_KV = {"bfloat16": "bfloat16", "float8_e4m3fn": "float8_e4m3fn"}
-
-
-def _upload(config, t):
-    """``tensors(config)`` as prepare_data's dict of CUDA tensors."""
-    import torch
-
-    def dev(array, dtype=None):
-        tensor = torch.from_numpy(np.ascontiguousarray(array)).cuda()
-        return tensor.view(dtype) if dtype is not None else tensor
-
-    kv = getattr(torch, _TORCH_KV[config["kv_dtype"]])
-    return {
-        "q": dev(t["q"], torch.bfloat16), "k": dev(t["k"], kv), "v": dev(t["v"], kv),
-        "q2k_indices": dev(t["q2k"]), "cu_seqlens_q": dev(t["cu_q"]),
-        "cu_seqlens_k": dev(t["cu_k"]) if t["cu_k"] is not None else None,
-        "page_table": dev(t["page_table"]) if t["page_table"] is not None else None,
-        "seqused_k": dev(t["seqused"]) if t["seqused"] is not None else None,
-        "softmax_scale": HEAD_DIM**-0.5, "output": None,
-    }
-
-
-def device_launch(config, data):
-    """``setup_union`` / ``setup_reverse``'s arguments on ``data``; the outputs compared are the final output and,
-    on the reverse route, the partials, statistics and degrees."""
-    import torch
-
-    from mvtools import compare
-
-    d = derive(config)
-    q, k, v = data["q"], data["k"], data["v"]
-    total_q, hq, hkv, gqa, topk = d["total_q"], d["hq"], d["hkv"], d["gqa"], d["topk"]
-    device = q.device
-    enc = original._encode
-    out = torch.empty_like(q)
-    out.view(torch.uint8).fill_(0xA5)
-    out_i32 = out.view(torch.int32).view(-1)
-    dummy = torch.zeros(4, dtype=torch.int32, device=device)
-    paged = d["paged"]
-    cu_k = data["cu_seqlens_k"] if data["cu_seqlens_k"] is not None else dummy
-    page_table = data["page_table"].contiguous().view(-1) if paged else dummy
-    seqused = data["seqused_k"] if paged else dummy
-    q2k = data["q2k_indices"].contiguous().view(-1)
-    rows = k.shape[0]
-    if d["kv_fp8"]:
-        if paged:
-            dims, strides, box = (HEAD_DIM, BLK_N, hkv, rows), (HEAD_DIM, BLK_N * HEAD_DIM, hkv * BLK_N * HEAD_DIM), (
-                HEAD_DIM, BLK_N, 1, 1)
-        else:
-            dims, strides, box = (HEAD_DIM, rows, hkv), (hkv * HEAD_DIM, HEAD_DIM), (HEAD_DIM, BLK_N, 1)
-        k_map, v_map = enc(k, "float8_e4m3fn", dims, strides, box), enc(v, "float8_e4m3fn", dims, strides, box)
-    else:
-        if paged:
-            dims = (HEAD_DIM // 2, BLK_N, 2, hkv, rows)
-            strides = (HEAD_DIM * 2, HEAD_DIM, BLK_N * HEAD_DIM * 2, hkv * BLK_N * HEAD_DIM * 2)
-            box = (HEAD_DIM // 2, BLK_N, 2, 1, 1)
-        else:
-            dims, strides, box = (HEAD_DIM // 2, rows, hkv * 2), (hkv * HEAD_DIM * 2, HEAD_DIM), (HEAD_DIM // 2, BLK_N, 2)
-        k_map, v_map = enc(k, "bfloat16", dims, strides, box), enc(v, "bfloat16", dims, strides, box)
-    scale_log2 = float(data["softmax_scale"]) * original.LOG2E
-    if d["route"] == "union":
-        tok = BLK_M // gqa
-        qdims, qstrides, qbox = (HEAD_DIM // 2, hq, total_q, 2), (HEAD_DIM * 2, hq * HEAD_DIM * 2, HEAD_DIM), (
-            HEAD_DIM // 2, gqa, tok, 2)
-        q_map, o_map = enc(q, "bfloat16", qdims, qstrides, qbox), enc(out, "bfloat16", qdims, qstrides, qbox)
-        sched = torch.zeros(2, dtype=torch.int32, device=device)
-        args = (q_map.ptr, k_map.ptr, v_map.ptr, o_map.ptr, out_i32, q2k, data["cu_seqlens_q"], cu_k, page_table,
-                seqused, sched, scale_log2, int(d["batch"]))
-        return compare.Launch(args, {"out": out}, keep=(data, q_map, k_map, v_map, o_map, q2k, dummy))
-    nitems, cap = d["nitems"], d["cap"]
-    i32 = dict(dtype=torch.int32, device=device)
-    cursor, edge_table = torch.zeros(nitems, **i32), torch.zeros(nitems * cap, **i32)
-    deg, arrivals = torch.zeros(hkv * total_q, **i32), torch.zeros(hkv * total_q, **i32)
-    o_part = torch.zeros(total_q * hq * topk * HEAD_DIM // 2, **i32)
-    q_part = torch.zeros(total_q * hq * topk, **i32)
-    m_part = torch.zeros(total_q * hq * topk, dtype=torch.float32, device=device)
-    l_part = torch.zeros(total_q * hq * topk, dtype=torch.float32, device=device)
-    sched, plan = torch.zeros(2, **i32), torch.zeros(8, **i32)
-    batch_tab = torch.zeros(d["max_batches"] * 12, **i32)
-    q_map = enc(q, "bfloat16", (HEAD_DIM, hq * total_q), (HEAD_DIM * 2,), (HEAD_DIM // 2, gqa))
-    q_raw = q.view(torch.int32).view(-1)
-    prep = (q2k, data["cu_seqlens_q"], cu_k, seqused, cursor, edge_table, deg, arrivals, out_i32, plan, batch_tab)
-    main = (q_map.ptr, k_map.ptr, v_map.ptr, out_i32, q_raw, data["cu_seqlens_q"], cu_k, page_table, seqused, cursor,
-            edge_table, deg, arrivals, o_part, q_part, m_part, l_part, sched, batch_tab, plan, scale_log2)
-    keep = [data, q_map, k_map, v_map, q2k, dummy]
-    if d["tma_combine"]:
-        part_map = enc(o_part, "bfloat16", (HEAD_DIM // 2, 2, topk, total_q * hq),
-                       (HEAD_DIM, HEAD_DIM * 2, topk * HEAD_DIM * 2), (HEAD_DIM // 2, 2, topk, d["combine_rows"]))
-        keep.append(part_map)
-        combine = (part_map.ptr, out_i32, deg, q_part, m_part, l_part)
-    else:
-        combine = (out_i32, deg, o_part, m_part, l_part)
-    outputs = {"out": out, "o_part": o_part, "m_part": m_part, "l_part": l_part, "deg": deg}
-    return compare.Launch((prep, main, combine), outputs, keep=tuple(keep))
-
-
 def _bf16(**c):
     return {"kv_layout": "flat", "kv_dtype": "bfloat16", "seed": 0, **c}
 
@@ -363,7 +263,7 @@ _SMALL = (
     case("union_rescale_g16", **_bf16(batch_size=1, seqlen_q=64, seqlen_kv=512, num_qo_heads=16, num_kv_heads=1,
                                        topk=4), sms=1, rising=True),
     # union on the 148-SM schedule, one KV block a task: 256 short tasks, a CTA runs one or two, so the two softmax
-    # warpgroups stage tiles back to back (plan.md, difference 5).
+    # warpgroups stage tiles back to back (records/msa_prefill_multishape/plan.md, difference 5).
     case("union_short_tasks", **_bf16(batch_size=1, seqlen_q=1024, seqlen_kv=128, num_qo_heads=64, num_kv_heads=4,
                                        topk=4, seed=43), sms=148),
     # union: GQA 8, two kv heads, two sequences on two SMs.
@@ -420,7 +320,7 @@ _PRESSURE = (
 )
 
 # Upstream Racecheck and Synccheck on the original and on the marker-erased program (each launch of the reverse
-# route on the state the previous ones leave). Racecheck reports the fp8 expansion's missing proxy fence (plan.md,
+# route on the state the previous ones leave). Racecheck reports the fp8 expansion's missing proxy fence (records/msa_prefill_multishape/plan.md,
 # difference 2) and, with Synccheck, the staged-output order (difference 5) on the original; the erased program is
 # clean everywhere. Neither models the tcgen05 fences of difference 1.
 _CLEAN = {"racecheck": "clean", "synccheck": "clean", "racecheck-port": "clean", "synccheck-port": "clean"}
@@ -464,20 +364,20 @@ def _swap(old, new, *frontiers, count=1):
 
 
 _FAULTS = {
-    # ---- main: each repair undone (plan.md, difference 1) ----
-    "main_no_s_full_fence": warned(_drop("""                    # Port: S was written by the QK the commit tracks (plan.md).
+    # ---- main: each repair undone (records/msa_prefill_multishape/plan.md, difference 1) ----
+    "main_no_s_full_fence": warned(_drop("""                    # Port: S was written by the QK the commit tracks (records/msa_prefill_multishape/plan.md).
                     txl.ptx.tcgen05.fence__after_thread_sync()
                     txl.cuda.iket.range_end(ws_tok[0])
 """, _R), 'W-tcgen'),
-    "main_no_s_empty_fence": warned(_drop("""                    # Port: the S loads are ordered before S is freed (plan.md).
+    "main_no_s_empty_fence": warned(_drop("""                    # Port: the S loads are ordered before S is freed (records/msa_prefill_multishape/plan.md).
                     txl.ptx.tcgen05.fence__before_thread_sync()
                     s_empty.arrive(stage)
 """.replace("                    s_empty.arrive(stage)\n", ""), _R), 'W-tcgen'),
-    "main_no_p_full_fence": warned(_drop("""                    # Port: the P stores are ordered before P is published (plan.md).
+    "main_no_p_full_fence": warned(_drop("""                    # Port: the P stores are ordered before P is published (records/msa_prefill_multishape/plan.md).
                     txl.ptx.tcgen05.fence__before_thread_sync()
 """, _R), 'W-tcgen'),
     "main_no_pv_fence": warned(_drop("""                                # Port: P came from the softmax's tcgen05.st, the free O stage from the epilogue's
-                                # tcgen05.ld (plan.md).
+                                # tcgen05.ld (records/msa_prefill_multishape/plan.md).
                                 txl.ptx.tcgen05.fence__after_thread_sync()
 """, _R), 'W-tcgen'),
     # ---- main: each link's take (probe or wait) replaced by the bare test or wait ----
@@ -544,32 +444,32 @@ _FAULTS = {
         ))
 
         combine_task.__exit__""", _R),
-    # ---- union: each repair undone (plan.md, differences 1, 4) ----
+    # ---- union: each repair undone (records/msa_prefill_multishape/plan.md, differences 1, 4) ----
     "union_no_s_ready_fence": warned(_drop("""                s_ready.wait(wg_id, score_epoch.phase)
-                # Port: S was written by the QK the commit tracks (plan.md).
+                # Port: S was written by the QK the commit tracks (records/msa_prefill_multishape/plan.md).
                 txl.ptx.tcgen05.fence__after_thread_sync()
 """.replace("                s_ready.wait(wg_id, score_epoch.phase)\n", ""), _U), 'W-tcgen'),
-    "union_no_s_consumed_fence": warned(_drop("""                # Port: the S loads are ordered before S is freed (plan.md).
+    "union_no_s_consumed_fence": warned(_drop("""                # Port: the S loads are ordered before S is freed (records/msa_prefill_multishape/plan.md).
                 txl.ptx.tcgen05.fence__before_thread_sync()
                 s_consumed.arrive(wg_id)
 """.replace("                s_consumed.arrive(wg_id)\n", ""), _U), 'W-tcgen'),
-    "union_no_qk_fence": warned(_drop("""                                    # Port: S is free once the softmax's tcgen05.ld completed (plan.md).
+    "union_no_qk_fence": warned(_drop("""                                    # Port: S is free once the softmax's tcgen05.ld completed (records/msa_prefill_multishape/plan.md).
                                     txl.ptx.tcgen05.fence__after_thread_sync()
 """, _U), 'W-tcgen'),
-    "union_no_rescale_fence": warned(_drop("""                        # Port: O was written by the PV the commit tracks (plan.md).
+    "union_no_rescale_fence": warned(_drop("""                        # Port: O was written by the PV the commit tracks (records/msa_prefill_multishape/plan.md).
                         txl.ptx.tcgen05.fence__after_thread_sync()
                         rescale_o_rows(acc_scale)
 """.replace("                        rescale_o_rows(acc_scale)\n", ""), "union_rescale_g16"), 'W-tcgen'),
-    "union_no_p_head_fence": warned(_drop("""                        # Port: P's head and the rescaled O are ordered before they are published (plan.md).
+    "union_no_p_head_fence": warned(_drop("""                        # Port: P's head and the rescaled O are ordered before they are published (records/msa_prefill_multishape/plan.md).
                         txl.ptx.tcgen05.fence__before_thread_sync()
 """, _U), 'W-tcgen'),
-    "union_no_staging_wait": _drop("""                    # Repair: the previous tile is staged before this one waits for its store (plan.md, difference
+    "union_no_staging_wait": _drop("""                    # Repair: the previous tile is staged before this one waits for its store (records/msa_prefill_multishape/plan.md, difference
                     # 5); one parity bit then names one phase of o_smem_free.
                     mk.take(staged_l, seq_x - 1, at=(0, (seq_x + 1) & 1), owns=())
 """, "union_short_tasks"),
     # The original's form: union_free counts 320 and warps 8-11 do not arrive.
     "union_expand_no_union_free": Fault(
-        ("""                            # Port: the block count back to the slot's reuse (plan.md, difference 4).
+        ("""                            # Port: the block count back to the slot's reuse (records/msa_prefill_multishape/plan.md, difference 4).
                             mk.give(union_free_l, slot_t, at=(slot_t,), owns=block_count)
 """, """        union_free.init(256 + 32 + 32 + (128 if kv_fp8 else 0))"""),
         ("", """        union_free.init(256 + 32 + 32)"""), {_UF: _E}),
@@ -626,7 +526,7 @@ class MsaPrefillMultishape(Example):
     cost = _COST
     bench = _BENCH
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/msa_prefill_multishape/plan.md).
     defects = (
         Defect("no tcgen05.fence::after_thread_sync after the waits that hand over S, P and O (main, union)",
                kind="tcgen05", ptx="9.7.17.6.4", control="main_no_s_full_fence"),
@@ -655,15 +555,6 @@ class MsaPrefillMultishape(Example):
 
     def checker_inputs(self, case):
         return launch_inputs(case)
-
-    def gpu_inputs(self, case):
-        """A frontier runs its checker inputs' tensors; a benchmark row the original's prepare_data."""
-        if case["label"] in {c["label"] for c in self.CHECKER_CASES + self.PRESSURE_CASES}:
-            return _upload(case, tensors(case))
-        return original.prepare_data(**_entry(case))
-
-    def gpu_launch(self, case, data):
-        return device_launch(case, data)
 
 
 EXAMPLE = MsaPrefillMultishape()

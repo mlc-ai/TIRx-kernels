@@ -87,7 +87,7 @@ def _no_give(link, frontiers):
 _F6 = "order_scratch_2cta"           # the sorting network of the order pass
 
 _FAULTS = {
-    # ---- the repairs and port differences undone, the original's fences, waits and joins removed (plan.md) ----
+    # ---- the repairs and port differences undone, the original's fences, waits and joins removed (records/cudnn_sm100_kda_bprop_f16/plan.md) ----
     'qk_ready_no_fence': warned(_without('                    txl.ptx.tcgen05.fence__before_thread_sync()\n                    mk.give(links["qk_ready"], qk_stage, at=(qk_stage,),\n',
         (_F1,), new='                    mk.give(links["qk_ready"], qk_stage, at=(qk_stage,),\n'), 'W-tcgen'),
     'dqk_done_no_fence': warned(_without('                    txl.ptx.tcgen05.fence__before_thread_sync()\n                    mk.give(links["dqk_done"], 0, at=(0,), owns=tq(*DQ_T, R) + tq(*DKD, R) + tq(*DKI, R) + tq(*DKR, R))\n',
@@ -102,16 +102,16 @@ _FAULTS = {
         (_F1,), new='                    mk.give(links["tinv_ready"], inter_stage, at=(inter_stage,),\n'),
     'no_qk_release_fence': _without('                    txl.ptx.fence.proxy.async_.shared__cta()\n                    mk.give(links["q_done"], raw_stage, at=(raw_stage,), owns=sm(*q_s(raw_stage), R))\n',
         (_F1,), new='                    mk.give(links["q_done"], raw_stage, at=(raw_stage,), owns=sm(*q_s(raw_stage), R))\n'),
-    'no_qk_raw_load_wait': _without('                    txl.ptx.tcgen05.wait__ld.sync.aligned()\n                    # The loads completed; fenced before the release (plan.md, change 2).\n',
-        (_F1,), new='                    # The loads completed; fenced before the release (plan.md, change 2).\n'),
-    'no_y_store_wait': _without('                    txl.ptx.tcgen05.wait__st.sync.aligned()\n                    # The state-K loads and the Y stores completed; fenced before the release (plan.md, change 3).\n',
-        (_F1,), new='                    # The state-K loads and the Y stores completed; fenced before the release (plan.md, change 3).\n'),
+    'no_qk_raw_load_wait': _without('                    txl.ptx.tcgen05.wait__ld.sync.aligned()\n                    # The loads completed; fenced before the release (records/cudnn_sm100_kda_bprop_f16/plan.md, change 2).\n',
+        (_F1,), new='                    # The loads completed; fenced before the release (records/cudnn_sm100_kda_bprop_f16/plan.md, change 2).\n'),
+    'no_y_store_wait': _without('                    txl.ptx.tcgen05.wait__st.sync.aligned()\n                    # The state-K loads and the Y stores completed; fenced before the release (records/cudnn_sm100_kda_bprop_f16/plan.md, change 3).\n',
+        (_F1,), new='                    # The state-K loads and the Y stores completed; fenced before the release (records/cudnn_sm100_kda_bprop_f16/plan.md, change 3).\n'),
     'no_cg0_bar1': _without('                    txl.ptx.bar.sync(txl.uint32(1), txl.uint32(128))\n\n',
         (_F1,), new='\n'),
     'no_cg2_bar2_first': _without('                            txl.ptx.bar.sync(txl.uint32(2), txl.uint32(128))\n                            for half in range(2):\n',
         (_F4,), new='                            for half in range(2):\n'),
     # the checkpoint stage's proxy fence (change 14)
-    "state_no_proxy_fence": Fault("""                        # The checkpoint was read through the generic proxy; the TMA rewrites it (plan.md, change 14).
+    "state_no_proxy_fence": Fault("""                        # The checkpoint was read through the generic proxy; the TMA rewrites it (records/cudnn_sm100_kda_bprop_f16/plan.md, change 14).
                         txl.ptx.fence.proxy.async_.shared__cta()
 """, "", {_F2: "error"}),
     # TMEM fences after a wait (change 1)
@@ -119,7 +119,7 @@ _FAULTS = {
     "mma_dstate_input_take_no_fence": without_after_fence(_PROGRAM, 'owns=tm(*DSTATE) + tm(*DSI, R))', {f: "warning" for f in (_F1,)}),
     "cg1_du_take_no_fence": without_after_fence(_PROGRAM, 'owns=tq(*DU_T, R))', {f: "warning" for f in (_F1,)}),
     # scheduler slot release (change 7): every consumer's __syncwarp
-    "sched_no_warp_sync": _without("                    # Every lane read the ticket: joined before the elected lane releases the slot (plan.md, change 7).\n"
+    "sched_no_warp_sync": _without("                    # Every lane read the ticket: joined before the elected lane releases the slot (records/cudnn_sm100_kda_bprop_f16/plan.md, change 7).\n"
                                    "                    txl.cuda.warp_sync()\n", ("empty_rows_dynamic", "dynamic_h10_2cta"),
                                    count=None),
     # ROW_DONE after rows of no chunks too, as the original (change 11)
@@ -151,7 +151,7 @@ _FAULTS["no_tmem_done_wait"] = _without("            _wait_barrier(arena, 784, 0
 _FAULTS["empty_row_dstate0_short"] = _without(
     "owns=(W(d_initial_state[state_block : state_block + 16384]),) + (", (_F5, "empty_rows_dynamic"),
     new="owns=(W(d_initial_state[state_block : state_block + 16383]),) + (")
-# The links: one take and one give per (situation, mechanism) (plan.md, Frontiers). Takes: a TMA-filled stage
+# The links: one take and one give per (situation, mechanism) (records/cudnn_sm100_kda_bprop_f16/plan.md, Frontiers). Takes: a TMA-filled stage
 # (`q_ready`), a stage a commit frees (`decay_done`) or threads free (`q_done`), a stage threads fill
 # (`tinv_ready`), TMEM a commit fills (`du_ready`), TMEM threads hand to the MMA warp (`y_ready`) or to other threads
 # (`qk_ready`, the four-stage ring). Gives: the TMA arming (`q_ready`), thread arrivals (`q_done`), a commit
@@ -303,55 +303,7 @@ class CudnnSm100KdaBpropF16(Example):
     def checker_options(self, case):
         return {}
 
-    def gpu_inputs(self, case):
-        return original.prepare_data(**_config(case), backend_config=self.backend)
 
-    def gpu_launch(self, case, data):
-        """One side's two launches on ``data``'s inputs (the original's _tirx_launch): fresh outputs, their
-        TensorMaps, work tables and descriptor workspace, built by the original's own host code."""
-        import torch
-
-        from mvtools import compare
-
-        config = data["config"]
-        total_tokens = data["q"].shape[0]
-        out = original._new_outputs(torch, config, total_tokens)
-        maps = original._base_tensor_maps({**data, "tirx": out})
-        work = original._prepare_work_tables(torch, config)["tirx"]
-        workspace_bytes = original._TENSOR_MAP_BYTES * original._TENSOR_MAP_ARRAYS * len(config["seq_lens"]) + 128
-        owner, workspace = original._aligned_i64(torch, workspace_bytes)
-        dummy_i32 = torch.zeros(8, dtype=torch.int32, device="cuda")
-        dummy_a_log = torch.zeros(config["heads"], dtype=torch.float32, device="cuda")
-        dummy_dt_bias = torch.zeros(config["heads"], original._DK, dtype=torch.float32, device="cuda")
-        dummy_dstate_in = torch.zeros(1, dtype=torch.float32, device="cuda")
-        dummy_dstate_out = torch.zeros(1, dtype=torch.float32, device="cuda")
-        prologue = (
-            *maps, workspace, data["cu_seqlens"],
-            *(t.view(torch.uint8).reshape(-1) for t in (data["q"], data["k"], data["v"], data["gate"], data["do"],
-                                                         out["dq"], out["dk"], out["dv"], out["dgate"],
-                                                         data["checkpoints"])),
-            work["staging"].reshape(-1) if work["staging"] is not None else dummy_i32,
-            work["work_count"], work["work_items"].reshape(-1),
-            work["sched_all"] if work["sched_all"] is not None else dummy_i32,
-            len(config["seq_lens"]),
-            *(t.stride(0) * t.element_size() for t in (data["q"], data["k"], data["v"], data["gate"], data["do"],
-                                                       out["dq"], out["dk"], out["dv"], out["dgate"],
-                                                       data["checkpoints"])),
-            original._BT,
-        )
-        main = (
-            workspace, len(config["seq_lens"]),
-            data["a_log"] if data["a_log"] is not None else dummy_a_log,
-            data["dt_bias"].reshape(-1) if data["dt_bias"] is not None else dummy_dt_bias.reshape(-1),
-            data["beta"].reshape(-1), data["cu_seqlens"], out["dgate"].reshape(-1), out["dbeta"].reshape(-1),
-            out.get("d_initial_state", dummy_dstate_out).reshape(-1),
-            data["d_final_state"].reshape(-1) if data["d_final_state"] is not None else dummy_dstate_in,
-            work["work_items"].reshape(-1), work["work_count"],
-            work["sched_ctr"] if work["sched_ctr"] is not None else dummy_i32, float(config["scale"]),
-        )
-        return compare.Launch((prologue, main), out,
-                              keep=(maps, owner, work, dummy_i32, dummy_a_log, dummy_dt_bias, dummy_dstate_in,
-                                    dummy_dstate_out))
 
 
 EXAMPLE = CudnnSm100KdaBpropF16()

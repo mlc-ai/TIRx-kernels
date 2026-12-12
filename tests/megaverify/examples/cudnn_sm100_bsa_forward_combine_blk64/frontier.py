@@ -165,21 +165,7 @@ class CudnnSm100BsaForwardCombineBlk64(Example):
             "seqlen_div_s2": np.int32(s2),
         }
 
-    def gpu_inputs(self, config):
-        return original.prepare_data(**_config(config))
 
-    def gpu_launch(self, config, data):
-        import torch
-
-        from mvtools import compare
-
-        c = data["config"]
-        out = torch.full_like(data["tirx"]["out"], float("nan"))
-        lse = torch.full_like(data["tirx"]["lse"], float("nan"))
-        args = (data["o_partial"].reshape(-1), data["lse_partial"].reshape(-1), out.reshape(-1), lse.reshape(-1),
-                int(c["batch"]), int(c["num_heads"]), int(c["seqlen_q"]), int(c["kv_splits"]),
-                *original._fast_divmod(int(c["seqlen_q"])))
-        return compare.Launch(args, {"out": out, "lse": lse}, keep=(data, out, lse))
 
 
 EXAMPLE = CudnnSm100BsaForwardCombineBlk64()

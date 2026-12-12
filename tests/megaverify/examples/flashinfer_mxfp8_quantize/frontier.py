@@ -178,7 +178,7 @@ class FlashinferMxfp8Quantize(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/flashinfer_mxfp8_quantize/plan.md).
     defects = (
         Defect("extra threads re-quantize next batch's first row (duplicate stores)", kind='same-value', ptx='8.7.1', control='restore_extra_threads', upstream='racecheck'),
     )
@@ -200,28 +200,8 @@ class FlashinferMxfp8Quantize(Example):
             values["padded_rows"] = original._padded_m(m, layout)
         return values
 
-    def gpu_inputs(self, config):
-        return original.prepare_data(**_config(config))
 
-    def gpu_launch(self, config, data):
-        from mvtools import compare
 
-        c = _config(config)
-        m, k, layout = c["m"], c["k"], c["sf_layout"]
-        (a,) = data
-        out, sf = original._alloc_outputs(m, k, layout)
-        if layout == "linear":
-            args = (a.view(-1), out.view(-1), sf, m * (k // original.SF_VEC_SIZE))
-        else:
-            args = (a.view(-1), out.view(-1), sf, m, original._padded_m(m, layout))
-        return compare.Launch(args, {"out": out, "sf": sf}, keep=(data, out, sf))
-
-    def gpu_same(self, got, want):
-        import torch
-
-        for name in ("out", "sf"):
-            if not torch.equal(got.out[name], want.out[name]):
-                raise AssertionError(f"{name} differs from the original")
 
 
 EXAMPLE = FlashinferMxfp8Quantize()

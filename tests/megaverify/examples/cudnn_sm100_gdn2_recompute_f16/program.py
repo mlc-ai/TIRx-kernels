@@ -4,7 +4,7 @@
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
 """cuDNN SM100 GDN2 FP16/BF16 state recompute: the original's prologue and persistent main kernel, their
-synchronization declared as tasks and links (plan.md). Helpers, constants and the host code are the original's."""
+synchronization declared as tasks and links (records/cudnn_sm100_gdn2_recompute_f16/plan.md). Helpers, constants and the host code are the original's."""
 
 import tirx_kernels.tirx_lite as txl
 from tirx_kernels.runner import resolve_backend_config
@@ -59,7 +59,7 @@ from tirx_kernels.ported.cudnn.linear_attention.gdn2_recompute_f16 import (
     _wait_barrier,
 )
 
-# The source's barrier words by protocol entry (plan.md): (ready name, done name). Entries 17 (TMEM_DONE) and 19
+# The source's barrier words by protocol entry (records/cudnn_sm100_gdn2_recompute_f16/plan.md): (ready name, done name). Entries 17 (TMEM_DONE) and 19
 # (the scheduler ring) stay raw; 16 and 18 exist only in checkpoint builds.
 _NAMES = {
     0: ("k_ready", "k_done"), 1: ("v_ready", "v_done"), 2: ("w_ready", "w_done"), 3: ("gate_ready", "gate_done"),
@@ -478,7 +478,7 @@ def _make_main(
                                     _barrier_ptr(arena, done_off, stage), txl.uint32(done_count)
                                 )
 
-        # ---- links (plan.md): each on the source's barrier word, as the source waits ------------------------
+        # ---- links (records/cudnn_sm100_gdn2_recompute_f16/plan.md): each on the source's barrier word, as the source waits ------------------------
         views, tmem_mailbox_view = _shared_views(pool.pool, protocol, checkpoints, tmem_mailbox)
         links = {name: mk.link(mk.contracts.Mbarrier, bar, wait_hint=_TRY_WAIT_TICKS)
                  for name, bar in views.items()}
@@ -540,14 +540,14 @@ def _make_main(
             mk.give(links["restore_done"], stage, at=(stage, 1), completion="init",
                     owns=decay_tile(k_restore_base, stage))
         for stage in range(4):
-            # The first use of a diagonal stage takes its rows from the zero fill (plan.md).
+            # The first use of a diagonal stage takes its rows from the zero fill (records/cudnn_sm100_gdn2_recompute_f16/plan.md).
             mk.give(links["diag_done"], stage, at=(stage, 1), completion="init", owns=())
         if checkpoints:
             for stage in range(checkpoint_stages):
                 mk.give(links["ckpt_done"], stage, at=(stage, 1), completion="init", owns=ckpt_staging(stage))
 
         # Four diagonal stages, eight 16x16 blocks per stage. Every thread zero-fills 16 cells; the CTA barrier
-        # after them hands each 32-byte row of every stage to CG0 group 0's lane of that row (plan.md).
+        # after them hands each 32-byte row of every stage to CG0 group 0's lane of that row (records/cudnn_sm100_gdn2_recompute_f16/plan.md).
 
         diagonal_init = mk.link(mk.contracts.NamedBarrier, count=512, rendezvous=True)
         zero_cells = tuple(smem(diag_base + (thread + diagonal_pass * 512) * 2, 2) for diagonal_pass in range(16))
@@ -587,7 +587,7 @@ def _make_main(
                 txl.ptx.ld.shared.s32(
                     tile, arena.ptr_to([sched_base + sched_consumer.stage * 4])
                 )
-                # Every lane read the ticket: joined before the elected lane releases the slot (plan.md, change 4).
+                # Every lane read the ticket: joined before the elected lane releases the slot (records/cudnn_sm100_gdn2_recompute_f16/plan.md, change 4).
                 txl.cuda.warp_sync()
                 with txl.if_(_elected()), txl.then_():
                     _arrive_barrier(arena, protocol[19][1], sched_consumer.stage)
@@ -953,7 +953,7 @@ def _make_main(
                     with txl.if_(have_state), txl.then_():
                         # The diagonal GEMMs (N = 16) and the state update (N = 128) on the same STATE columns are no
                         # pipelined pair: wait their DIAG_DONE commit first; the U_INP_READY take's fence orders the
-                        # state update after both waits (plan.md, change 5). The wait is a Task of its own (a give and
+                        # state update after both waits (records/cudnn_sm100_gdn2_recompute_f16/plan.md, change 5). The wait is a Task of its own (a give and
                         # its take belong to different Tiles); it returns STATE to the launch for the state update.
                         with mk.task("tcgen_diagonal_wait", (tile, cstart + local_chunk)):
                             diagonal_written = tm(*STATE)
@@ -1096,7 +1096,7 @@ def _make_main(
             cg0_row = mk.link(mk.contracts.NamedBarrier, count=256, rendezvous=True)
             # Marker-only: the first serials of the CTA's last four rows with chunks. Without an initial state a
             # row's first chunk runs no state GEMM, so the TCGEN warp takes no share of that chunk's K_DECAY and
-            # diagonal stage (plan.md); the chunk that reuses the stage knows it from these.
+            # diagonal stage (records/cudnn_sm100_gdn2_recompute_f16/plan.md); the chunk that reuses the stage knows it from these.
             recent_starts = ([] if use_initial_state
                              else [txl.local_scalar("int32", init=txl.int32(-1)) for _ in range(4)])
 
@@ -1145,7 +1145,7 @@ def _make_main(
                         )
 
                 # A diagonal stage whose first chunk (serial == stage) falls to group 1 in this row: group 0's lane
-                # hands its row of the stage over at the row barrier (plan.md, the diagonal stages).
+                # hands its row of the stage over at the row barrier (records/cudnn_sm100_gdn2_recompute_f16/plan.md, the diagonal stages).
                 def handed(stage):
                     use = serial_base + (stage - serial_base % 4 + 4) % 4
                     return txl.And(txl.And(use < serial_base + num_chunks, (use - serial_base) % 2 == 1),
@@ -1228,7 +1228,7 @@ def _make_main(
                         )
                     exp_last = gate_prefix[15]
 
-                    # The stage's first use takes the zero-filled row (plan.md, the diagonal stages).
+                    # The stage's first use takes the zero-filled row (records/cudnn_sm100_gdn2_recompute_f16/plan.md, the diagonal stages).
                     from_launch = diag_from_launch(serial)
                     with txl.if_(from_launch), txl.then_():
                         mk.take(launcher, tile, owns=diag_row(diag_stage, prefix_dim))
@@ -1375,7 +1375,7 @@ def _make_main(
                         if dim_half == 0:
                             # KINV_DONE returns warp 12's read shares (K_INV, K_DECAY), DECAY_DONE the TCGEN
                             # warp's (K_DECAY); the two K_DECAY shares rejoin through the launch, as
-                            # kda_backward_packed's DHB (plan.md). A stage's first use takes it from the launch.
+                            # kda_backward_packed's DHB (records/cudnn_sm100_gdn2_recompute_f16/plan.md). A stage's first use takes it from the launch.
                             # (A stage's first use: both shares from the launch's give on KINV_DONE. After a chunk
                             # without a state the TCGEN warp took no share.)
                             tcgen_share = (serial >= 2 if use_initial_state
@@ -1594,13 +1594,13 @@ def _make_main(
                     y1[3],
                 )
                 txl.ptx.tcgen05.wait__st.sync.aligned()
-                # The K*S loads completed before KSTATE goes back (plan.md, change 1).
+                # The K*S loads completed before KSTATE goes back (records/cudnn_sm100_gdn2_recompute_f16/plan.md, change 1).
                 txl.ptx.tcgen05.wait__ld.sync.aligned()
-                # The K*S loads and the Y stores completed (waits above) (plan.md, change 1).
+                # The K*S loads and the Y stores completed (waits above) (records/cudnn_sm100_gdn2_recompute_f16/plan.md, change 1).
                 txl.ptx.tcgen05.fence__before_thread_sync()
                 mk.give(links["y_inp_ready"], 0, at=(0,), owns=tq(*Y) + tq(*KSTATE, when=state_when))
                 # The V and w stages' ldmatrix reads before the next TMA load rewrites them; fenced and released
-                # after Y_INP_READY, off the recurrence (plan.md, change 3).
+                # after Y_INP_READY, off the recurrence (records/cudnn_sm100_gdn2_recompute_f16/plan.md, change 3).
                 txl.ptx.fence.proxy.async_.shared__cta()
                 mk.give(links["v_done"], raw_stage, at=(raw_stage,), owns=raw_tile(v_raw_base, raw_stage, R))
                 mk.give(links["w_done"], raw_stage, at=(raw_stage,), owns=raw_tile(w_raw_base, raw_stage, R))
@@ -1629,7 +1629,7 @@ def _make_main(
                     *[packed[i] for i in range(8)],
                 )
                 txl.ptx.tcgen05.wait__st.sync.aligned()
-                # The U loads completed before UACC goes back (plan.md, change 1).
+                # The U loads completed before UACC goes back (records/cudnn_sm100_gdn2_recompute_f16/plan.md, change 1).
                 txl.ptx.tcgen05.wait__ld.sync.aligned()
                 txl.ptx.tcgen05.fence__before_thread_sync()
                 # A row's first chunk without a state hands STATE to its state-update GEMM.
@@ -1720,7 +1720,7 @@ def _make_main(
                                 *[packed[i] for i in range(8)],
                             )
                         txl.ptx.tcgen05.wait__st.sync.aligned()
-                        # The state loads completed before STATE goes on (plan.md, change 1).
+                        # The state loads completed before STATE goes on (records/cudnn_sm100_gdn2_recompute_f16/plan.md, change 1).
                         txl.ptx.tcgen05.wait__ld.sync.aligned()
                         txl.ptx.tcgen05.fence__before_thread_sync()
                         mk.give(links["state_inp_ready"], 0, at=(0,),
@@ -1904,7 +1904,7 @@ def _make_main(
                                     *[packed[i] for i in range(8)],
                                 )
                             txl.ptx.tcgen05.wait__st.sync.aligned()
-                            # The state loads completed before STATE goes on (plan.md, change 1).
+                            # The state loads completed before STATE goes on (records/cudnn_sm100_gdn2_recompute_f16/plan.md, change 1).
                             txl.ptx.tcgen05.wait__ld.sync.aligned()
                             txl.ptx.tcgen05.fence__before_thread_sync()
                             mk.give(links["state_inp_ready"], 0, at=(0,),
@@ -1963,7 +1963,7 @@ def _make_main(
                                                 cp_words[3],
                                             )
                                     txl.ptx.tcgen05.wait__ld.sync.aligned()
-                                # The checkpoint's state loads completed (plan.md, change 1).
+                                # The checkpoint's state loads completed (records/cudnn_sm100_gdn2_recompute_f16/plan.md, change 1).
                                 txl.ptx.tcgen05.fence__before_thread_sync()
                                 mk.give(links["state_read"], 0, at=(0,), owns=tq(*STATE))
                                 with txl.if_(do_checkpoint), txl.then_():
@@ -2035,7 +2035,7 @@ def _make_main(
                                             words[2],
                                             words[3],
                                         )
-                            # The final-state loads completed before STATE goes on (plan.md, change 1).
+                            # The final-state loads completed before STATE goes on (records/cudnn_sm100_gdn2_recompute_f16/plan.md, change 1).
                             txl.ptx.tcgen05.wait__ld.sync.aligned()
                             txl.ptx.tcgen05.fence__before_thread_sync()
                             mk.give(launcher, tile, owns=tq(*STATE))
@@ -2057,7 +2057,7 @@ def _make_main(
                 txl.assign(serial_base, serial_base + num_chunks)
                 sched_consume(sched_consumer, tile)
             # CG1's observations of the TCGEN warp's commits and its own TMEM loads, before the deallocation
-            # (plan.md, change 1).
+            # (records/cudnn_sm100_gdn2_recompute_f16/plan.md, change 1).
             txl.ptx.tcgen05.fence__before_thread_sync()
             _arrive_barrier(arena, protocol[17][0])
 

@@ -17,7 +17,7 @@ _PROGRAM = __import__("pathlib").Path(__file__).with_name("program.py")
 from examples.support import aligned_zeros
 from . import program
 from tirx_kernels.ported.cudnn.dglu import moe_grouped_gemm_dglu_dbias as original
-from tirx_kernels.ported.cudnn.dglu._moe_grouped_gemm_dglu_dbias import data as original_data, kernel as original_kernel, spec
+from tirx_kernels.ported.cudnn.dglu._moe_grouped_gemm_dglu_dbias import kernel as original_kernel, spec
 
 _BACKEND = {"cuda": {"arch": "sm_100a"}}
 
@@ -166,7 +166,7 @@ def _without(text, frontiers, new=""):
 
 
 _FAULTS = {
-    # ---- the repairs undone (plan.md, defects 1-5): one per (situation, mechanism) of each ----
+    # ---- the repairs undone (records/cudnn_sm100_moe_grouped_gemm_dglu_dbias/plan.md, defects 1-5): one per (situation, mechanism) of each ----
     # Defect 1, the accumulator release (S1 accumulator ring, S4 pair): wait::ld, the release fence, the warp sync,
     # the acquire fence after the waits (no_fence_after_acc_full stands for the one after acc_empty), the pair scope.
     "no_load_wait": _without("                  txl.ptx.tcgen05.wait__ld.sync.aligned()\n", (_T128, _PAIR)),
@@ -252,7 +252,7 @@ class CudnnSm100MoeGroupedGemmDgluDbias(Example):
     cost = _COST
     bench = _BENCH
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/cudnn_sm100_moe_grouped_gemm_dglu_dbias/plan.md).
     defects = (
         Defect("accumulator released before the epilogue lanes' tcgen05.ld complete (no wait::ld)", kind="async",
                ptx="9.7.17.8.5", control="no_load_wait"),
@@ -322,67 +322,8 @@ class CudnnSm100MoeGroupedGemmDgluDbias(Example):
         targets = self._targets.pop(case["label"], None)
         return {"allocations": targets} if targets else {}
 
-    def gpu_inputs(self, case):
-        with clusters(case):
-            return original.prepare_data(**_config(case))
 
-    def gpu_launch(self, case, data):
-        import torch
 
-        from mvtools import compare
-
-        derived, config = data["derived"], data["config"]
-        discrete = config["weight_mode"] == "discrete"
-        out = {
-            "d": torch.zeros_like(data["tirx"]["d"]),
-            "dprob": torch.zeros_like(data["tirx"]["dprob"]),
-        }
-        if derived["generate_dbias"]:
-            out["dbias"] = torch.zeros_like(data["tirx"]["dbias"])
-        workspace = (torch.zeros(derived["workspace_bytes"], dtype=torch.uint8, device="cuda")
-                     if derived["workspace_bytes"] else None)
-
-        def raw(tensor):
-            return tensor.view(torch.uint8).reshape(-1)
-
-        main = [raw(data["a"]), data["b_ptrs"] if discrete else raw(data["b_dense"]), raw(data["c"]), raw(out["d"]),
-                data["padded_offsets"], data["alpha"], data["beta"], data["prob"].reshape(-1), out["dprob"]]
-        if derived["generate_dbias"]:
-            main.append(raw(out["dbias"]))
-        if workspace is not None:
-            main.append(workspace)
-        if derived["needs_helper"]:
-            args = ((data["b_ptrs"] if discrete else data["padded_offsets"], workspace), tuple(main))
-        else:
-            args = tuple(main)
-        return compare.Launch(args, out, keep=(data, workspace))
-
-    def gpu_same(self, got, want):
-        """D byte for byte. dprob and dbias are sums of global reductions from several CTAs, in hardware order: with
-        at most two contributions per element (0 + a + b) the sum is exact and compared byte for byte; with more, the
-        original against itself differs too, and they agree within the original's own tolerance."""
-        import torch
-
-        from mvtools import compare
-
-        derived, config = got.keep[0]["derived"], got.keep[0]["config"]
-        compare.same_bytes(compare.Launch((), {"d": got.out["d"]}), compare.Launch((), {"d": want.out["d"]}))
-        tiles_n = -(-derived["N"] // derived["cta_tile_shape_mnk"][1])
-        if tiles_n <= 2:
-            assert torch.equal(got.out["dprob"].view(torch.int32), want.out["dprob"].view(torch.int32)), "dprob"
-        else:
-            scale = float(want.out["dprob"].abs().max())
-            torch.testing.assert_close(got.out["dprob"], want.out["dprob"], rtol=1e-4, atol=1e-4 * scale)
-        if "dbias" not in want.out:
-            return
-        for expert, rows in enumerate(config["group_m_list"]):
-            g, w = got.out["dbias"][expert], want.out["dbias"][expert]
-            tiles_m = spec.align_up(rows, spec.FIX_PAD_SIZE) // derived["cta_tile_shape_mnk"][0]
-            if tiles_m <= 2:
-                assert torch.equal(g.view(torch.int16), w.view(torch.int16)), f"dbias expert {expert}"
-            else:
-                torch.testing.assert_close(g.float(), w.float(), rtol=original_data._DBIAS_RTOL,
-                                           atol=original_data._dbias_atol(w.float(), tiles_m))
 
 
 EXAMPLE = CudnnSm100MoeGroupedGemmDgluDbias()

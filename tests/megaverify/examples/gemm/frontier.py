@@ -199,7 +199,9 @@ class Gemm(Example):
     gpu_only = _GPU_ONLY
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    gpu_known = {"bf16_128x1536x6144": "the original's run_test fails here too: bf16 outputs 1 ulp from cuBLAS's "
+                                       "(atol 0.01)"}
+    # The original's defects the checker found (the port repairs them; records/gemm/plan.md).
     defects = (
         Defect('sched_fin CLC response reuse at .cta scope across CTAs', kind='scope', ptx='', control=None),
         Defect("CTA 0 may exit before peers' last sched_fin arrival", kind='lifetime', ptx='2.2.2', control='remove_final_scheduler_wait'),
@@ -225,20 +227,7 @@ class Gemm(Example):
     def checker_options(self, config):
         return {"num_sm": config["num_sm"]} if "num_sm" in config else {}
 
-    def gpu_inputs(self, config):
-        a, b, _ = original.prepare_data(
-            config["dtype"], config["M"], config["N"], config["K"]
-        )
-        return a, b
 
-    def gpu_launch(self, config, values):
-        import torch
-
-        from mvtools import compare
-
-        a, b = values
-        out = torch.zeros((config["M"], config["N"]), dtype=a.dtype, device=a.device)
-        return compare.Launch((a, b, out), {"d": out})
 
 
 EXAMPLE = Gemm()

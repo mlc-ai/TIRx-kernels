@@ -61,7 +61,7 @@ from tirx_harness.megaverify.permission import R as PR, W as PW
 def _commit_store(give, carry):
     """Close a bulk-store group: a give of the store link when a later occurrence waits for it (`carry`), else a
     plain commit, since the Task that committed it waits for it (a give and its take belong to different Tile
-    occurrences, plan.md)."""
+    occurrences, records/kda_decode_multishape/plan.md)."""
     import tirx_kernels.tirx_lite as txl
 
     if carry is True:
@@ -248,7 +248,7 @@ def _make_base(*, backend_config=None):
             bar_vec.init(nw if vec_split else 1)
             txl.ptx.fence.proxy.async_.shared__cta()
             txl.cuda.cta_sync()
-            # MK links (plan.md): the launch, the vector and state TMA barriers, the checkpoint bulk-store groups.
+            # MK links (records/kda_decode_multishape/plan.md): the launch, the vector and state TMA barriers, the checkpoint bulk-store groups.
             launch = mk.link()
             l_vec = mk.link(mk.contracts.Mbarrier, bar_vec)
             l_state = mk.link(mk.contracts.Mbarrier, bar_state)
@@ -1031,13 +1031,13 @@ def _make_base(*, backend_config=None):
 
                     def tile_free_wait(tile, in_unit):
                         """`in_unit`: the group two checkpoints back was committed in this unit, whose issuer
-                        still holds the tile (no handoff, plan.md)."""
-                        # Warp-uniform (one shuffle): a lane-varying branch costs the uniform datapath (plan.md).
+                        still holds the tile (no handoff, records/kda_decode_multishape/plan.md)."""
+                        # Warp-uniform (one shuffle): a lane-varying branch costs the uniform datapath (records/kda_decode_multishape/plan.md).
                         later = txl.uniform(ck) >= 2
                         with txl.if_(issuer), txl.then_():
                             # The CTA's first two checkpoints take a fresh tile (their wait completes no group, a
                             # plain wait); later ones the tile their group two checkpoints back stored.
-                            # A group this unit committed is its own (a plain commit): a plain wait (plan.md).
+                            # A group this unit committed is its own (a plain commit): a plain wait (records/kda_decode_multishape/plan.md).
                             with txl.if_(later & txl.Not(in_unit)):
                                 with txl.then_():
                                     mk.take(l_store, warp, at=(1, "read"), owns=staging(tile, True, PR))
@@ -1122,7 +1122,7 @@ def _make_base(*, backend_config=None):
                                         txl.ptx.cp.async_.bulk.wait_group.read(0)
                             mk.give(l_drain, 0, at=(0,), owns=staging(1, mine, PR) + staging(2, mine & (ck >= 2), PR))
                         # The relay's take: thread 0 gets the stored rows in a Task of its own, so the rendezvous's give
-                        # and take are in different occurrences (plan.md).
+                        # and take are in different occurrences (records/kda_decode_multishape/plan.md).
                         with mk.task("copy_drain", cta):
                             stored = txl.if_then_else(tid == 0, txl.min(ck, 2), 0)
                             mk.take(l_drain, 0, at=(0,), owns=(PW(tiles[tile_elems : tile_elems + stored * tile_elems]),))
@@ -1153,7 +1153,7 @@ def _make_base(*, backend_config=None):
                                         mk.give(l_state, scount, at=(0,), owns=(loaded_tile,), completion="target")
                                 mk.give(launch, kb, owns=(PR(cpslots[k0 : k0 + nb]),))
                             # The batch's loads are waited for in a Task of its own (a give and its take belong to
-                            # different Tile occurrences); the first batch's tile 0 comes from the last unit (plan.md).
+                            # different Tile occurrences); the first batch's tile 0 comes from the last unit (records/kda_decode_multishape/plan.md).
                             batch.__exit__(None, None, None)
                             batch = mk.task("copy_batch_store", kb)
                             batch.__enter__()
@@ -1194,7 +1194,7 @@ def _make_base(*, backend_config=None):
                                     txl.cuda.cta_sync()
                                 mk.give(launch, kc, owns=slow_owns)
                                 # Thread 0 loads the copy's tile and the rest waits for it, each in a Task of its own
-                                # (a give and its take belong to different Tile occurrences, plan.md).
+                                # (a give and its take belong to different Tile occurrences, records/kda_decode_multishape/plan.md).
                                 slow.__exit__(None, None, None)
                                 slow = mk.task("copy_slow_load", kc)
                                 slow.__enter__()
@@ -1564,7 +1564,7 @@ def _make_defer(*, backend_config=None):
             bar_vec.init(nw if vec_split else 1)
             txl.ptx.fence.proxy.async_.shared__cta()
             txl.cuda.cta_sync()
-            # MK links (plan.md): the launch, the vector and state TMA barriers, the checkpoint bulk-store groups.
+            # MK links (records/kda_decode_multishape/plan.md): the launch, the vector and state TMA barriers, the checkpoint bulk-store groups.
             launch = mk.link()
             l_vec = mk.link(mk.contracts.Mbarrier, bar_vec)
             l_state = mk.link(mk.contracts.Mbarrier, bar_state)
@@ -2368,7 +2368,7 @@ def _make_defer(*, backend_config=None):
                         """Hand off the staging tile written last phase (fence + bulk store); optionally wait until the
                         tile written two checkpoints ago has been read out (it is about to be rewritten). `carry`: a
                         later occurrence waits for this store; `in_unit`: the group waited for was committed in this
-                        unit, whose issuer still holds the tile (no handoff, plan.md)."""
+                        unit, whose issuer still holds the tile (no handoff, records/kda_decode_multishape/plan.md)."""
                         txl.ptx.fence.proxy.async_.shared__cta()
                         group_sync()
                         if wait_free:
@@ -2381,7 +2381,7 @@ def _make_defer(*, backend_config=None):
                                 # The CTA's first two checkpoints take a fresh tile (their wait completes no group,
                                 # a plain wait); later ones the tile their group two checkpoints back stored.
                                 tile = 1 + (ck & 1)
-                                # A group this unit committed is its own (a plain commit): a plain wait (plan.md).
+                                # A group this unit committed is its own (a plain commit): a plain wait (records/kda_decode_multishape/plan.md).
                                 with txl.if_(later & txl.Not(in_unit)):
                                     with txl.then_():
                                         mk.take(l_store, warp, at=(1, "read"), owns=staging(tile, True, PR))
@@ -2453,7 +2453,7 @@ def _make_defer(*, backend_config=None):
                                         txl.ptx.cp.async_.bulk.wait_group.read(0)
                             mk.give(l_drain, 0, at=(0,), owns=staging(1, mine, PR) + staging(2, mine & (ck >= 2), PR))
                         # The relay's take: thread 0 gets the stored rows in a Task of its own, so the rendezvous's give
-                        # and take are in different occurrences (plan.md).
+                        # and take are in different occurrences (records/kda_decode_multishape/plan.md).
                         with mk.task("copy_drain", cta):
                             stored = txl.if_then_else(tid == 0, txl.min(ck, 2), 0)
                             mk.take(l_drain, 0, at=(0,), owns=(PW(tiles[tile_elems : tile_elems + stored * tile_elems]),))
@@ -2487,7 +2487,7 @@ def _make_defer(*, backend_config=None):
                                         mk.give(l_state, scount, at=(0,), owns=(loaded_tile,), completion="target")
                                 mk.give(launch, kb, owns=(PR(cpslots[k0 : k0 + nb]),))
                             # The batch's loads are waited for in a Task of its own (a give and its take belong to
-                            # different Tile occurrences); the first batch's tile 0 comes from the last unit (plan.md).
+                            # different Tile occurrences); the first batch's tile 0 comes from the last unit (records/kda_decode_multishape/plan.md).
                             batch.__exit__(None, None, None)
                             batch = mk.task("copy_batch_store", kb)
                             batch.__enter__()
@@ -2528,7 +2528,7 @@ def _make_defer(*, backend_config=None):
                                     txl.cuda.cta_sync()
                                 mk.give(launch, kc, owns=slow_owns)
                                 # Thread 0 loads the copy's tile and the rest waits for it, each in a Task of its own
-                                # (a give and its take belong to different Tile occurrences, plan.md).
+                                # (a give and its take belong to different Tile occurrences, records/kda_decode_multishape/plan.md).
                                 slow.__exit__(None, None, None)
                                 slow = mk.task("copy_slow_load", kc)
                                 slow.__enter__()
@@ -2863,7 +2863,7 @@ def _make_dyn(*, backend_config=None):
             bar_vec.init(nw if vec_split else 1)
             txl.ptx.fence.proxy.async_.shared__cta()
             txl.cuda.cta_sync()
-            # MK links (plan.md): the launch, the vector and state TMA barriers, the checkpoint bulk-store groups.
+            # MK links (records/kda_decode_multishape/plan.md): the launch, the vector and state TMA barriers, the checkpoint bulk-store groups.
             launch = mk.link()
             l_vec = mk.link(mk.contracts.Mbarrier, bar_vec)
             l_state = mk.link(mk.contracts.Mbarrier, bar_state)
@@ -3668,14 +3668,14 @@ def _make_dyn(*, backend_config=None):
 
                             def tile_free_wait(tile, in_unit):
                                 """`in_unit`: the group two checkpoints back was committed in this unit, whose issuer
-                                still holds the tile (no handoff, plan.md)."""
-                                # Warp-uniform (one shuffle): a lane-varying branch costs the uniform datapath (plan.md).
+                                still holds the tile (no handoff, records/kda_decode_multishape/plan.md)."""
+                                # Warp-uniform (one shuffle): a lane-varying branch costs the uniform datapath (records/kda_decode_multishape/plan.md).
                                 later = txl.uniform(ck) >= 2
                                 with txl.if_(issuer), txl.then_():
                                     # The CTA's first two checkpoints take a fresh tile (their wait completes no
                                     # group, a plain wait); later ones the tile their group two checkpoints back
                                     # stored.
-                                    # A group this unit committed is its own (a plain commit): a plain wait (plan.md).
+                                    # A group this unit committed is its own (a plain commit): a plain wait (records/kda_decode_multishape/plan.md).
                                     with txl.if_(later & txl.Not(in_unit)):
                                         with txl.then_():
                                             mk.take(l_store, warp, at=(1, "read"),
@@ -3768,7 +3768,7 @@ def _make_dyn(*, backend_config=None):
                                 # slot word.
                                 flag_words = 2 * txl.min(txl.int32(pmax), num_slots)
                                 # The CTA's first copy: thread 0's last two checkpoint stores may still read tiles B/C.
-                                # Warp-uniform (one shuffle): a lane-varying test costs the uniform datapath (plan.md).
+                                # Warp-uniform (one shuffle): a lane-varying test costs the uniform datapath (records/kda_decode_multishape/plan.md).
                                 first_copy = txl.uniform(txl.if_then_else((scount == vcount) & (ck >= 1), 1, 0)) != 0
                                 rescan_first = (rank_c >= MAXR) & first_copy
                                 rows0 = rows_per_warp * D if warp_auto else tile_elems
@@ -3780,12 +3780,12 @@ def _make_dyn(*, backend_config=None):
                                             (rank_c >= MAXR) & (first_copy == False), flag_words, 0)]),  # noqa: E712
                                         PW(cpslots[MAXR : MAXR + txl.if_then_else(rank_c >= MAXR, 1, 0)]))
                                 # A rescan scans and loads in Tasks of its own, and the copy waits for the tile (a give
-                                # and its take belong to different Tile occurrences, plan.md); Task scopes nest in the
+                                # and its take belong to different Tile occurrences, records/kda_decode_multishape/plan.md); Task scopes nest in the
                                 # branch.
                                 copy_task.__exit__(None, None, None)
                                 with txl.if_(rank_c >= MAXR), txl.then_():
                                     with mk.task("copy_scan", cid):
-                                        # Repair (plan.md): the flags overwrite tile B, which thread 0's checkpoint
+                                        # Repair (records/kda_decode_multishape/plan.md): the flags overwrite tile B, which thread 0's checkpoint
                                         # stores read until its read wait; the CTA barrier orders the wait before the
                                         # flags.
                                         with txl.if_(tid == 0), txl.then_():
@@ -3889,7 +3889,7 @@ def _make_dyn(*, backend_config=None):
                     done = txl.local_scalar("int32")
                     txl.ptx.atom.acq_rel.gpu.global_.add.s32(done, sched.ptr_to([1]), txl.int32(1))
                     with txl.if_(done == txl.int32(num_main - 1)), txl.then_():
-                        # Strong stores (plan.md): other CTAs reach these words with atomics.
+                        # Strong stores (records/kda_decode_multishape/plan.md): other CTAs reach these words with atomics.
                         txl.ptx.st.relaxed.gpu.global_.s32(sched.ptr_to([0]), txl.int32(0))
                         txl.ptx.st.relaxed.gpu.global_.s32(sched.ptr_to([1]), txl.int32(0))
 
@@ -4254,7 +4254,7 @@ def _make_split(*, backend_config=None):
             bar_vec.init(nw if vec_split else 1)
             txl.ptx.fence.proxy.async_.shared__cta()
             txl.cuda.cta_sync()
-            # MK links (plan.md): the launch, the vector and state TMA barriers, the checkpoint bulk-store groups.
+            # MK links (records/kda_decode_multishape/plan.md): the launch, the vector and state TMA barriers, the checkpoint bulk-store groups.
             launch = mk.link()
             l_vec = mk.link(mk.contracts.Mbarrier, bar_vec)
             l_state = mk.link(mk.contracts.Mbarrier, bar_state)
@@ -5123,13 +5123,13 @@ def _make_split(*, backend_config=None):
 
                     def tile_free_wait(tile, in_unit):
                         """`in_unit`: the group two checkpoints back was committed in this unit, whose issuer
-                        still holds the tile (no handoff, plan.md)."""
-                        # Warp-uniform (one shuffle): a lane-varying branch costs the uniform datapath (plan.md).
+                        still holds the tile (no handoff, records/kda_decode_multishape/plan.md)."""
+                        # Warp-uniform (one shuffle): a lane-varying branch costs the uniform datapath (records/kda_decode_multishape/plan.md).
                         later = txl.uniform(ck) - base_ck >= 2
                         with txl.if_(issuer), txl.then_():
                             # The first two checkpoints of the geometry take a fresh tile (their wait completes no
                             # group, a plain wait); later ones the tile their group two checkpoints back stored.
-                            # A group this unit committed is its own (a plain commit): a plain wait (plan.md).
+                            # A group this unit committed is its own (a plain commit): a plain wait (records/kda_decode_multishape/plan.md).
                             with txl.if_(later & txl.Not(in_unit)):
                                 with txl.then_():
                                     mk.take(l_store, warp, at=(1, "read"),
@@ -5213,7 +5213,7 @@ def _make_split(*, backend_config=None):
                                     txl.ptx.fence.proxy.async_.shared__cta()
                                 mk.give(l_switch, 0, at=(0,), owns=pending)
                             # The relay's take in a Task of its own (the rendezvous's give and take in different
-                            # occurrences, plan.md).
+                            # occurrences, records/kda_decode_multishape/plan.md).
                             with mk.task("half_switch_drain", uu):
                                 mk.take(l_switch, 0, at=(0,), owns=(PW(tiles[tile_elems : 3 * tile_elems]),))
                                 mk.give(launch, uu, owns=(PW(tiles[tile_elems : 3 * tile_elems]),))
@@ -5309,7 +5309,7 @@ def _make_split(*, backend_config=None):
                             mk.give(l_drain, 0, at=(0,), owns=staging(last, mine, PR, lrows, lbytes)
                                     + staging(prev, mine & (rel >= 2), PR, lrows, lbytes))
                         # The relay's take: thread 0 gets the stored rows in a Task of its own, so the rendezvous's give
-                        # and take are in different occurrences (plan.md).
+                        # and take are in different occurrences (records/kda_decode_multishape/plan.md).
                         with mk.task("copy_drain", cta):
                             front = txl.if_then_else(tid == 0, lrows * nw * D, 0)
                             stored = (PW(tiles[last * tile_elems : last * tile_elems + txl.if_then_else(rel >= 1, front, 0)]),
@@ -5342,7 +5342,7 @@ def _make_split(*, backend_config=None):
                                         mk.give(l_state, scount, at=(0,), owns=(loaded_tile,), completion="target")
                                 mk.give(launch, kb, owns=(PR(cpslots[k0 : k0 + nb]),))
                             # The batch's loads are waited for in a Task of its own (a give and its take belong to
-                            # different Tile occurrences); the first batch's tile 0 comes from the last unit (plan.md).
+                            # different Tile occurrences); the first batch's tile 0 comes from the last unit (records/kda_decode_multishape/plan.md).
                             batch.__exit__(None, None, None)
                             batch = mk.task("copy_batch_store", kb)
                             batch.__enter__()
@@ -5383,7 +5383,7 @@ def _make_split(*, backend_config=None):
                                     txl.cuda.cta_sync()
                                 mk.give(launch, kc, owns=slow_owns)
                                 # Thread 0 loads the copy's tile and the rest waits for it, each in a Task of its own
-                                # (a give and its take belong to different Tile occurrences, plan.md).
+                                # (a give and its take belong to different Tile occurrences, records/kda_decode_multishape/plan.md).
                                 slow.__exit__(None, None, None)
                                 slow = mk.task("copy_slow_load", kc)
                                 slow.__enter__()
@@ -5746,7 +5746,7 @@ def _make_clc(*, backend_config=None):
             bar_clc.init(1)
             txl.ptx.fence.proxy.async_.shared__cta()
             txl.cuda.cta_sync()
-            # MK links (plan.md): the launch, the vector and state TMA rings, the checkpoint bulk-store groups and,
+            # MK links (records/kda_decode_multishape/plan.md): the launch, the vector and state TMA rings, the checkpoint bulk-store groups and,
             # with per-warp stores, the CTA barrier relaying the freed state stage to thread 0.
             launch = mk.link()
             l_vec = mk.link(mk.contracts.Mbarrier, bar_vec)
@@ -6389,7 +6389,7 @@ def _make_clc(*, backend_config=None):
                     row0 = part * cpt
                     cur_slot = txl.local_scalar("int32")
                     nxt_slot = txl.local_scalar("int32")
-                    # The CLC poll runs inside the unit, between its two halves (plan.md): `unit_load` waits for
+                    # The CLC poll runs inside the unit, between its two halves (records/kda_decode_multishape/plan.md): `unit_load` waits for
                     # the vectors and the state, `unit` computes from the registers.
                     unit_load = mk.task("unit_load", u)
                     unit_load.__enter__()
@@ -6426,7 +6426,7 @@ def _make_clc(*, backend_config=None):
                                 preprocess(t, hv, h, vec_stage)
 
                     if warp_auto:
-                        # Repair (plan.md): warps 1-3 complete the reads of their stores two units back, whose stage
+                        # Repair (records/kda_decode_multishape/plan.md): warps 1-3 complete the reads of their stores two units back, whose stage
                         # thread 0 reloads next; the CTA barrier relays the rows to thread 0.
                         freed = (vcount >= 3) & (lane == 0) & (warp != 0)
                         with txl.if_((lane == 0) & (warp != 0)), txl.then_():
@@ -6440,7 +6440,7 @@ def _make_clc(*, backend_config=None):
                         relayed = vcount % 3 * tile_elems + rows_per_warp * D
                         relayed = PW(tiles[relayed : relayed + txl.if_then_else((vcount >= 3) & (tid == 0), tile_elems - rows_per_warp * D, 0)])
                         # The barrier's take in a Task of its own (the rendezvous's give and take in different
-                        # instances, plan.md); the unit's tables and vector rows travel with it, so the rest of the
+                        # instances, records/kda_decode_multishape/plan.md); the unit's tables and vector rows travel with it, so the rest of the
                         # load runs there.
                         unit_load.__exit__(None, None, None)
                         unit_load = mk.task("unit_load_relay", u)

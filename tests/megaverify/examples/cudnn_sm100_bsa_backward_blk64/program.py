@@ -4,7 +4,7 @@
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
 """cuDNN SM100 blk64 block-sparse attention backward (row statistics, main backward, conversion) decomposed into
-Tasks; see plan.md."""
+Tasks; see records/cudnn_sm100_bsa_backward_blk64/plan.md."""
 
 import tirx_kernels.tirx_lite as txl
 
@@ -56,7 +56,7 @@ from tirx_kernels.ported.cudnn.bsa._block_sparse_attention_backward_sm100_blk64.
 
 R, W, ADD = mk.permission.R, mk.permission.W, mk.permission.ADD
 
-# Port: the four reduction warps join the deallocation barrier (plan.md).
+# Port: the four reduction warps join the deallocation barrier (records/cudnn_sm100_bsa_backward_blk64/plan.md).
 DEALLOC_JOIN = (BAR_DEALLOC[0], BAR_DEALLOC[1] + 128)
 
 
@@ -203,7 +203,7 @@ def get_kernel(*, backend_config=None, **config):
         _publish_pipeline_init()
         tmem_mailbox = pool.alloc((1,), "uint32", align=4)
         assert pool.offset == 196
-        # The load warp's rings to the backward Task (plan.md); K travels with the first Q fill, V with the first dO
+        # The load warp's rings to the backward Task (records/cudnn_sm100_bsa_backward_blk64/plan.md); K travels with the first Q fill, V with the first dO
         # fill.
         launcher = mk.link()
         q_full_link = mk.link(mk.contracts.Mbarrier, q_pipe.full)
@@ -214,7 +214,7 @@ def get_kernel(*, backend_config=None, **config):
         lse_empty_link = mk.link(mk.contracts.Mbarrier, lse_pipe.empty)
         sum_full_link = mk.link(mk.contracts.Mbarrier, sum_pipe.full)
         sum_empty_link = mk.link(mk.contracts.Mbarrier, sum_pipe.empty)
-        # The roles' TMEM and shared hand-offs (plan.md).
+        # The roles' TMEM and shared hand-offs (records/cudnn_sm100_bsa_backward_blk64/plan.md).
         s_full_link = mk.link(mk.contracts.Mbarrier, s_pipe.full)
         s_empty_link = mk.link(mk.contracts.Mbarrier, s_pipe.empty)
         dp_full_link = mk.link(mk.contracts.Mbarrier, dp_pipe.full)
@@ -269,7 +269,7 @@ def get_kernel(*, backend_config=None, **config):
         def pair_id(pair, kind):
             return take_id(8 + pair * 8 + kind)
 
-        # Every thread reads the task's offsets; each role then works in its own Task (plan.md).
+        # Every thread reads the task's offsets; each role then works in its own Task (records/cudnn_sm100_bsa_backward_blk64/plan.md).
         backward = mk.task("backward", cta_index)
         backward.__enter__()
         q_group = block // txl.int32(tasks)
@@ -347,7 +347,7 @@ def get_kernel(*, backend_config=None, **config):
                         mk.take(launcher, pair_id(pair, 0), owns=(
                             R(box(q_map, q0 * 64, seqlen_q)), R(box(q_map, q1 * 64, seqlen_q)),
                         ) + ((R(box(k_map, task * 64, seqlen_kv)),) if first else ()))
-                        # Port: the source arms q_full (arrive.expect_tx) before its copies (plan.md).
+                        # Port: the source arms q_full (arrive.expect_tx) before its copies (records/cudnn_sm100_bsa_backward_blk64/plan.md).
                         mk.arm(q_full_link, q_prod.stage, at=(q_prod.stage,), tx=32768 if first else 16384)
                         if first:
                             _issue_tma_tile(
@@ -403,7 +403,7 @@ def get_kernel(*, backend_config=None, **config):
                         mk.take(launcher, pair_id(pair, 2), owns=(
                             R(box(do_map, q0 * 64, seqlen_q)), R(box(do_map, q1 * 64, seqlen_q)),
                         ) + ((R(box(v_map, task * 64, seqlen_kv)),) if first else ()))
-                        # Port: the source arms do_full (arrive.expect_tx) before its copies (plan.md).
+                        # Port: the source arms do_full (arrive.expect_tx) before its copies (records/cudnn_sm100_bsa_backward_blk64/plan.md).
                         mk.arm(do_full_link, do_prod.stage, at=(do_prod.stage,), tx=32768 if first else 16384)
                         if first:
                             _issue_tma_tile(
@@ -452,7 +452,7 @@ def get_kernel(*, backend_config=None, **config):
                     load_pair(False)
 
             with r_mma:
-                # TMEM is allocated, published and deallocated outside the roles' Tasks (plan.md).
+                # TMEM is allocated, published and deallocated outside the roles' Tasks (records/cudnn_sm100_bsa_backward_blk64/plan.md).
                 txl.ptx[TMEM_ALLOC](
                     txl.cuda.cvta_generic_to_shared(tmem_mailbox.ptr_to([0])),
                     txl.uint32(TMEM_COLUMNS),
@@ -969,7 +969,7 @@ def get_kernel(*, backend_config=None, **config):
                             txl.ptx.cp.async_.bulk.commit_group()
                         txl.assign(store_stage, txl.Select(store_stage == txl.int32(1), 0, 1))
                     txl.assign(remaining, remaining - txl.int32(2))
-                # Port: their last dQ loads are complete; the deallocation may follow (plan.md).
+                # Port: their last dQ loads are complete; the deallocation may follow (records/cudnn_sm100_bsa_backward_blk64/plan.md).
                 if DEALLOC_JOIN[1] > BAR_DEALLOC[1]:
                     txl.ptx.bar.arrive(txl.uint32(DEALLOC_JOIN[0]), txl.uint32(DEALLOC_JOIN[1]))
                 txl.ptx.cp.async_.bulk.wait_group.read(0)

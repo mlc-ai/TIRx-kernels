@@ -91,8 +91,8 @@ def _no_give(link, frontiers):
 
 
 _FAULTS = {
-    # ---- the repairs and port differences undone (plan.md) ----
-    "kk_no_release_fence": warned(_without("                        # The loads completed; fenced before the release (plan.md, change 2).\n"
+    # ---- the repairs and port differences undone (records/cudnn_sm100_gdn_recompute_f16/plan.md) ----
+    "kk_no_release_fence": warned(_without("                        # The loads completed; fenced before the release (records/cudnn_sm100_gdn_recompute_f16/plan.md, change 2).\n"
                                     "                        txl.ptx.tcgen05.fence__before_thread_sync()\n", (_F1,)), 'W-tcgen'),
     "v_no_proxy_fence": _without("                        txl.ptx.fence.proxy.async_.shared__cta()\n"
                                  "                        txl.ptx.tcgen05.fence__before_thread_sync()\n"
@@ -115,14 +115,14 @@ _FAULTS = {
                                    "            _arrive_barrier(arena, _BAR_TMEM_DONE, 0)", (_F4,),
                                    new="            _arrive_barrier(arena, _BAR_TMEM_DONE, 0)"), 'W-tcgen'),
     "zero_ckpt_no_warp_sync": _without("                                txl.ptx.fence.proxy.async_.shared__cta()\n"
-                                       "                                # Every lane wrote the tile: joined before the elected lane releases it (plan.md,\n"
+                                       "                                # Every lane wrote the tile: joined before the elected lane releases it (records/cudnn_sm100_gdn_recompute_f16/plan.md,\n"
                                        "                                # change 9).\n"
                                        "                                txl.cuda.warp_sync()\n", (_F4,),
                                        new="                                txl.ptx.fence.proxy.async_.shared__cta()\n"),
     "ckpt_no_warp_sync": _without("                                    txl.ptx.fence.proxy.async_.shared__cta()\n"
                                   "                                    txl.cuda.warp_sync()\n", (_F3, _F4),
                                   new="                                    txl.ptx.fence.proxy.async_.shared__cta()\n"),
-    "sched_no_warp_sync": _without("                # Every lane read the ticket: joined before the elected lane releases the slot (plan.md, change 7).\n"
+    "sched_no_warp_sync": _without("                # Every lane read the ticket: joined before the elected lane releases the slot (records/cudnn_sm100_gdn_recompute_f16/plan.md, change 7).\n"
                                    "                txl.cuda.warp_sync()\n", (_F3, _F2)),
     "empty_commit_no_wait": _without("                            with txl.if_(scale_generations > 0), txl.then_():\n"
                                      "                                mk.take(links[\"state_scale_done\"], 0, at=(0, (scale_generations - 1) & 1), owns=())\n"
@@ -146,8 +146,8 @@ _FAULTS = {
                                            "                                # Every lane wrote the tile", (_F4,),
                                            new="                                # Every lane wrote the tile"),
     "no_kk_load_wait": _without("                        txl.ptx.tcgen05.wait__ld.sync.aligned()\n"
-                                "                        # The loads completed; fenced before the release (plan.md, change 2).\n",
-                                (_F1,), new="                        # The loads completed; fenced before the release (plan.md, change 2).\n"),
+                                "                        # The loads completed; fenced before the release (records/cudnn_sm100_gdn_recompute_f16/plan.md, change 2).\n",
+                                (_F1,), new="                        # The loads completed; fenced before the release (records/cudnn_sm100_gdn_recompute_f16/plan.md, change 2).\n"),
     "no_state_inp_store_wait": _without("                            txl.ptx.tcgen05.wait__st.sync.aligned()\n"
                                         "                            txl.ptx.tcgen05.fence__before_thread_sync()\n"
                                         '                            mk.give(links["state_inp_ready"]', (_F1,),
@@ -169,7 +169,7 @@ _FAULTS = {
     "empty_row_final_state_short": _without("owns=(W(final_state[state_block : state_block + 16384]),) + (", (_F2,),
                                             new="owns=(W(final_state[state_block : state_block + 16383]),) + ("),
 }
-# The links: one take and one give per (situation, mechanism) (plan.md, Frontiers). Takes: a TMA-filled stage
+# The links: one take and one give per (situation, mechanism) (records/cudnn_sm100_gdn_recompute_f16/plan.md, Frontiers). Takes: a TMA-filled stage
 # (`kq_ready`), a stage a commit frees (`kq_done`) or threads free (`v_done`), a stage threads fill (`gate_ready`),
 # TMEM a commit fills (`cg0_acc_ready`) or threads hand back (`cg0_acc_done`), the checkpoint staging (`ckpt_ready`,
 # `ckpt_done`). Gives: the TMA arming (`kq_ready`), a commit (`kq_done`), thread arrivals (`v_done`), the cp.async
@@ -326,51 +326,7 @@ class CudnnSm100GdnRecomputeF16(Example):
     def checker_options(self, case):
         return {}
 
-    def gpu_inputs(self, case):
-        return original.prepare_data(**_config(case), backend_config=self.backend)
 
-    def gpu_launch(self, case, data):
-        """One side's two launches on ``data``'s inputs: fresh outputs (NaN-filled, as the original's), their
-        TensorMaps, work tables and descriptor workspace, built by the original's own host code."""
-        import torch
-
-        from mvtools import compare
-
-        config = data["config"]
-        out = original._new_outputs(torch, config)
-        maps = original._base_tensor_maps({**data, "side": out}, "side")
-        work = original._prepare_work_tables(torch, config)["tirx"]
-        owner, workspace = original._aligned_i64(
-            torch, original._TENSOR_MAP_BYTES * (original._TENSOR_MAP_ARRAYS * len(config["seq_lens"]) + 1))
-        io_t = torch.float16 if config["io_dtype"] == "float16" else torch.bfloat16
-        state_t = torch.bfloat16 if config["state_dtype"] == "bfloat16" else torch.float32
-        beta = data["beta"].to(io_t if config["beta_sigmoid"] else torch.float32)
-        dummy_i32 = torch.zeros(8, dtype=torch.int32, device="cuda")
-        dummy_io = torch.zeros(1, dtype=io_t, device="cuda")
-        dummy_state = torch.zeros(1, dtype=state_t, device="cuda")
-        dummy_f32 = torch.zeros(config["heads"], dtype=torch.float32, device="cuda")
-        checkpoint = out.get("checkpoints", dummy_io)
-        prologue = (
-            *maps, workspace, data["cu_seqlens"],
-            *(t.view(torch.uint8).reshape(-1) for t in (data["k"], data["v"], checkpoint)),
-            work["staging"].reshape(-1) if work["staging"] is not None else dummy_i32,
-            work["work_count"], work["work_items"].reshape(-1), work["sched_all"], len(config["seq_lens"]),
-            data["k"].stride(0) * data["k"].element_size(), data["v"].stride(0) * data["v"].element_size(),
-            checkpoint.stride(0) * checkpoint.element_size() if checkpoint.ndim > 1 else 0,
-            int(config["checkpoint_every_n_tokens"]),
-        )
-        main = (
-            workspace, len(config["seq_lens"]), data["k"].reshape(-1), data["v"].reshape(-1),
-            data["gate"].reshape(-1), data["a_log"] if data["a_log"] is not None else dummy_f32,
-            data["dt_bias"] if data["dt_bias"] is not None else dummy_f32, beta.reshape(-1), data["cu_seqlens"],
-            data["initial_state"].reshape(-1) if data["initial_state"] is not None else dummy_state,
-            out.get("final_state", dummy_state).reshape(-1),
-            work["work_items"].reshape(-1), work["work_count"],
-            work["scheduler"] if work["scheduler"] is not None else dummy_i32,
-            int(config["checkpoint_every_n_tokens"]),
-        )
-        return compare.Launch((prologue, main), out,
-                              keep=(maps, owner, work, beta, dummy_i32, dummy_io, dummy_state, dummy_f32))
 
 
 EXAMPLE = CudnnSm100GdnRecomputeF16()

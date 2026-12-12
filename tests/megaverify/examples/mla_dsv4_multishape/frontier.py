@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
 """Acceptance frontiers for the DeepSeek-V4 sparse MLA (multishape split-K program and the H128 BF16 prefill
-dual-issuer program); see plan.md."""
+dual-issuer program); see records/mla_dsv4_multishape/plan.md."""
 
 from __future__ import annotations
 
@@ -30,10 +30,6 @@ def case(label, *, sms=GPU_SMS, cta_items=None, lens=None, pattern=None, **confi
         if value is not None:
             out[key] = value
     return out
-
-
-def _entry(config):
-    return {key: config[key] for key in _ENTRY}
 
 
 def derive(config):
@@ -252,7 +248,7 @@ _SMALL = (
 )
 
 
-# Upstream Racecheck and Synccheck on the original and on the marker-erased program (plan.md, defects 1 and 2):
+# Upstream Racecheck and Synccheck on the original and on the marker-erased program (records/mla_dsv4_multishape/plan.md, defects 1 and 2):
 # Racecheck reports the layout G two-pass statistics race and the FP8 two-pass staging race on the original; the
 # erased split-K program is clean. On H128 Racecheck asks for review of reads through the ring's pool aliases on the
 # original; on the erased program both stop at the contract's `fence.release.sync_restrict` helper, which NumSim does
@@ -296,67 +292,6 @@ _PRESSURE = (
     case("pressure_decode_h128_swa512_topk4x_c1024_k1024_fp8_hnd",
          **_row("decode_h128_swa512_topk4x_c1024_k1024_fp8_hnd")),
 )
-
-
-# ---------------------------------------------------------------------------------------------------------------
-# The GPU: a frontier runs its checker tensors (uploaded); a benchmark row prepare_data's.
-# ---------------------------------------------------------------------------------------------------------------
-def _upload(t):
-    import torch
-
-    def dev(array, dtype=None):
-        if array is None:
-            return None
-        tensor = torch.from_numpy(np.ascontiguousarray(array)).cuda()
-        return tensor.view(dtype) if dtype is not None else tensor
-
-    return {"query": dev(t["query"]), "swa": dev(t["swa"]), "comp": dev(t["comp"]), "indices": dev(t["indices"]),
-            "lens": dev(t["lens"]), "sinks": dev(t["sinks"])}
-
-
-def _from_prepare_data(data):
-    import torch
-
-    def bits(x):
-        if x is None:
-            return None
-        return x.view(torch.uint8) if x.dtype == torch.float8_e4m3fn else x.view(torch.uint16)
-
-    return {"query": bits(data["query"]), "swa": bits(data["swa_kv_cache"]), "comp": bits(data["compressed_kv_cache"]),
-            "indices": data["sparse_indices"], "lens": data["sparse_topk_lens"].contiguous(),
-            "sinks": data["sinks"].to(torch.float32).contiguous()}
-
-
-def device_launch(config, data):
-    """``_candidate_setup``'s arguments of each launch on ``data`` (fresh output)."""
-    import torch
-
-    from mvtools import compare
-
-    fp8 = config["kv_dtype"] == "float8_e4m3fn"
-    heads = int(config["num_heads"])
-    query = data["query"]
-    sum_q = query.numel() // (heads * D)
-
-    def flat(x):
-        return x.reshape(-1) if fp8 else x.reshape(-1).view(torch.bfloat16)
-
-    swa = flat(data["swa"])
-    comp = swa if data["comp"] is None else flat(data["comp"])
-    out = torch.full((sum_q, heads, D), float("nan"), dtype=torch.bfloat16, device=query.device)
-    scale_log2 = float(original.BMM1_SCALE) * original.LOG2E
-    bmm2 = float(original.BMM2_SCALE)
-    indices = data["indices"].reshape(-1)
-    stages = []
-    for family, params, base in launches(config):
-        if family == "h128":
-            stages.append((query.reshape(sum_q, heads, D).view(torch.bfloat16), swa, comp, indices, data["lens"],
-                           data["sinks"], out, scale_log2, bmm2))
-        else:
-            stages.append((flat(query), swa, comp, indices, data["lens"], data["sinks"], out.view(-1), scale_log2,
-                           bmm2, base))
-    args = stages[0] if len(stages) == 1 else tuple(stages)
-    return compare.Launch(args, {"out": out}, keep=(data,))
 
 
 def _bench():
@@ -426,12 +361,12 @@ def _swap(old, new, *frontiers, count=1):
 
 
 _FAULTS = {
-    # ---- split-K: repairs and port differences undone (plan.md) ----
-    "sk_no_dealloc_fence": warned(_drop("""            # Repair: the O loads before the final synchronization and the deallocation (plan.md).
+    # ---- split-K: repairs and port differences undone (records/mla_dsv4_multishape/plan.md) ----
+    "sk_no_dealloc_fence": warned(_drop("""            # Repair: the O loads before the final synchronization and the deallocation (records/mla_dsv4_multishape/plan.md).
             txl.ptx["tcgen05.fence::before_thread_sync"]()
 
         roles""".replace("\n\n        roles", "\n"), _D4), 'W-tcgen'),
-    "sk_no_dealloc_fence_c1": warned(_drop("""                # Repair: the O loads before the final synchronization and the deallocation (plan.md).
+    "sk_no_dealloc_fence_c1": warned(_drop("""                # Repair: the O loads before the final synchronization and the deallocation (records/mla_dsv4_multishape/plan.md).
                 txl.ptx["tcgen05.fence::before_thread_sync"]()
                 return""".replace("\n                return", ""), _D1), 'W-tcgen'),
     "sk_no_stats_warp_sync": _swap("""                txl.ptx["bar.sync"](txl.uint32(3), txl.uint32(128))""", """                pass""", _D2),
@@ -488,13 +423,13 @@ _FAULTS = {
                 pass""", _D1),
     "sk_no_send_proxy_fence": _swap("""                    stage_exchange(c)
                 txl.ptx["fence.proxy.async.shared::cta"]()""", """                    stage_exchange(c)""", _D4),
-    # ---- H128: repairs and port differences undone (plan.md) ----
+    # ---- H128: repairs and port differences undone (records/mla_dsv4_multishape/plan.md) ----
     "h_dealloc_in_role": _swap("""            txl.ptx["bar.sync"](txl.uint32(0), txl.uint32(128))
-            # Repair (plan.md): the deallocation moves after the final cluster_sync.""",
+            # Repair (records/mla_dsv4_multishape/plan.md): the deallocation moves after the final cluster_sync.""",
                                """            txl.ptx["bar.sync"](txl.uint32(0), txl.uint32(128))
             with txl.if_(warp_idx == 0), txl.then_():
                 txl.ptx["tcgen05.dealloc.cta_group::2.sync.aligned.b32"](txl.uint32(0), txl.uint32(512))""", _H1),
-    "h_no_qk_relay_fence": warned(_drop("""                # Port: the Q copies' completion, observed through q_consumed, relayed to the deallocation (plan.md).
+    "h_no_qk_relay_fence": warned(_drop("""                # Port: the Q copies' completion, observed through q_consumed, relayed to the deallocation (records/mla_dsv4_multishape/plan.md).
                 txl.ptx["tcgen05.fence::before_thread_sync"]()
 """, _H1), 'W-tcgen'),
     "h_q_consumed_multicast": _swap(
@@ -537,7 +472,7 @@ _FAULTS = {
                     mk.give(so_full_l,""", """                    mk.give(so_full_l,""", _H1),
 }
 
-# H128 Q units (plan.md, change H4). The original: only warp 4 waits a Q unit's release, so warps 5-7 next wait the
+# H128 Q units (records/mla_dsv4_multishape/plan.md, change H4). The original: only warp 4 waits a Q unit's release, so warps 5-7 next wait the
 # unit two phases on. H4 without q_met: warps 5-7 wait, but the Q's consumption need not follow their waits (M-gen).
 _H_Q_WAIT = """                    with txl.if_(wg1_warp_idx != 0), txl.then_(), mk.task("gather_q_wait", 0):
                         for unit_sel in range(2):
@@ -577,7 +512,7 @@ class MlaDsv4Multishape(Example):
     bench = _bench()
     faults = _FAULTS
     cost = _COST
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/mla_dsv4_multishape/plan.md).
     defects = (
         Defect("split-K layout G two-pass: warps 5-7 read the CTA's statistics warp 4's lanes stored, ordered only "
                "through lane 0's stats_full arm", kind="sync", ptx="8.7.1", control="sk_no_stats_warp_sync",
@@ -600,14 +535,6 @@ class MlaDsv4Multishape(Example):
 
     def checker_inputs(self, case):
         return launch_inputs(case)
-
-    def gpu_inputs(self, case):
-        if case["label"] in {c["label"] for c in self.CHECKER_CASES + self.PRESSURE_CASES}:
-            return _upload(tensors(case))
-        return _from_prepare_data(original.prepare_data(**_entry(case)))
-
-    def gpu_launch(self, case, data):
-        return device_launch(case, data)
 
 
 EXAMPLE = MlaDsv4Multishape()

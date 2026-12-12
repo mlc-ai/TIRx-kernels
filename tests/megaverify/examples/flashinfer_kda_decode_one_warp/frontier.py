@@ -107,7 +107,7 @@ class FlashinferKdaDecodeOneWarp(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/flashinfer_kda_decode_one_warp/plan.md).
     defects = (
         Defect('padding row loads slot 0 state racing active CTA write-back', kind='sync', ptx='8.7.1', control='restore_padding_load', upstream='racecheck'),
     )
@@ -145,17 +145,7 @@ class FlashinferKdaDecodeOneWarp(Example):
             "lower_bound": np.float32(lower_bound if lower_bound is not None else 0.0),
         }
 
-    def gpu_inputs(self, config):
-        return original.prepare_data(**_config(config))
 
-    def gpu_launch(self, config, data):
-        from mvtools import compare
-
-        return compare.Launch(
-            original._tirx_args(data),
-            {"out": data["tirx_out"], "state": data["tirx_state_raw"]},
-            keep=data,
-        )
 
 
 EXAMPLE = FlashinferKdaDecodeOneWarp()

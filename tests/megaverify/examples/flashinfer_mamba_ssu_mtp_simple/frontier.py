@@ -36,7 +36,7 @@ _SMALL_CASES = (
     case("varlen_empty", batch=2, mode="varlen_empty", tokens=3, update_state=False),
     case("varlen_variable", batch=2, mode="varlen_variable", tokens=3, has_intermediate_states=True),
     case("padded", batch=2, pad_every=2, has_d=False, has_dt_bias=False),
-    # The original passes cvt.rs.f16x2 an unmasked Philox word (plan.md): upstream NumSim rejects it.
+    # The original passes cvt.rs.f16x2 an unmasked Philox word (records/flashinfer_mamba_ssu_mtp_simple/plan.md): upstream NumSim rejects it.
     {**case("philox10", state_dtype="float16", philox_rounds=10),
      "expected_verdicts": {"racecheck": "error", "synccheck": "error"}},
     # Several CTAs per head (a DIM partition each), two heads per B/C group, two passes per CTA.
@@ -80,12 +80,6 @@ def _config(config):
     return {key: value for key, value in config.items() if key not in _META}
 
 
-# The kernel updates the state, its scales, the intermediate states and the output in place: every launch gets
-# its own copy of them.
-_WRITTEN = ("tirx_state_storage", "tirx_state_scale", "tirx_intermediate_states", "tirx_intermediate_state_scales",
-            "tirx_output")
-
-
 # The original's configurations that, with the frontiers and the benchmark rows, take every value of every parameter
 # and every pair of values of the interacting ones (example.covering).
 _GPU_ONLY = covering(
@@ -127,7 +121,7 @@ _FAULTS = {
         "                step: txl.int32 = warp + output_iter * 4\n"
         "                with txl.if_(step < NTOKENS), txl.then_():\n",
         {"varlen_variable": {"verdict": "error"}}),
-    # The repair (plan.md): the Philox word unmasked, as the source passes it to cvt.rs.f16x2.
+    # The repair (records/flashinfer_mamba_ssu_mtp_simple/plan.md): the Philox word unmasked, as the source passes it to cvt.rs.f16x2.
     "source_unmasked_rbits": Fault(
         "txl.bitwise_and(random_words[pair_idx % 2], txl.uint32(0x1FFF1FFF))",
         "random_words[pair_idx % 2]",
@@ -139,7 +133,6 @@ _FAULTS = {
 
 
 _LARGE_LABELS = {c["label"] for c in _LARGE_CASES}
-_FRONTIER_LABELS = {c["label"] for c in _CHECKER_CASES + _PRESSURE_CASES}
 
 
 def _indices(c, spec):
@@ -159,20 +152,6 @@ def _indices(c, spec):
     return src, dst
 
 
-def upload_indices(config, data):
-    """``prepare_data``'s slot tensors (``data``) overwritten with the checker's (``_indices``), so a frontier's GPU
-    run takes the padding and slot pattern MK checked (the original pads its flattened (sequence, token) table and
-    numbers varlen slots by token)."""
-    import torch
-
-    c = _config(config)
-    spec = original._specialization(c)
-    src, dst = _indices(c, spec)
-    for name, values in (("state_indices", src),) + ((("dst_indices", dst),) if spec["HAS_DST_INDICES"] else ()):
-        tensor = data[name]
-        tensor.copy_(torch.from_numpy(values).reshape(tensor.shape))
-
-
 class FlashinferMambaSsuMtpSimple(Example):
     original, program = original, program
     backend = _OFFLINE_BACKEND
@@ -183,13 +162,12 @@ class FlashinferMambaSsuMtpSimple(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/flashinfer_mamba_ssu_mtp_simple/plan.md).
     defects = (
         Defect('cvt.rs.f16x2 given unmasked Philox rbits (reserved bits set)', kind='usage', ptx='9.7.10.24', control='source_unmasked_rbits', upstream='racecheck,synccheck'),
         # Not found by MK (no alignment rule yet): compute-sanitizer and the B200 fault.
         Defect('ld.shared.v4 of s_out at an 8-byte-aligned address (dim 128 on one CTA, tokens % 4 != 0)', kind='access', ptx='6.4.1'),
     )
-    original_skip = {"f32_deep_passes": "the original faults here (misaligned ld.shared.v4; plan.md, the second repair)"}
 
     def checker_inputs(self, config):
         c = _config(config)
@@ -265,27 +243,6 @@ class FlashinferMambaSsuMtpSimple(Example):
             "update_state": np.int32(int(bool(c.get("update_state", True)))),
             "pad_slot_id": np.int32(-1),
         }
-
-    def gpu_inputs(self, config):
-        """The original's inputs; a frontier (checker or pressure case) reads the checker's slots (``_indices``)."""
-        data = original.prepare_data(**_config(config))
-        if config["label"] in _FRONTIER_LABELS:
-            upload_indices(config, data)
-        return data
-
-    def gpu_launch(self, config, data):
-        from mvtools import compare
-
-        own = dict(data)
-        for key in _WRITTEN:
-            if own.get(key) is not None:
-                own[key] = own[key].clone()
-        out = {"output": own["tirx_output"], "state": own["tirx_state_storage"]}
-        if own.get("tirx_intermediate_states") is not None:
-            out["intermediate_states"] = own["tirx_intermediate_states"]
-        if original._specialization(_config(config))["SCALE_STATE"]:
-            out["state_scale"] = own["tirx_state_scale"]
-        return compare.Launch(original._tirx_args(own), out, keep=own)
 
 
 EXAMPLE = FlashinferMambaSsuMtpSimple()

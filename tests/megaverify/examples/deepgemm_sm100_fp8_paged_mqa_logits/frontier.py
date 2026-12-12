@@ -43,7 +43,7 @@ def _schedule(lens, split_kv, num_sms):
 # warpgroup's three-stage KV ring and one-stage accumulator; the Q ring has three stages (an atom). The schedule is
 # DeepGEMM's metadata (``_schedule``): an equal share of splits per CTA, from the context lengths.
 # Upstream Racecheck on the original: a math thread's KV scale read races the next TMA write of the stage (only lane
-# 0's reads are released, plan.md change 1), on every frontier with a KV stage reused (4 or more tasks on a CTA); the
+# 0's reads are released, records/deepgemm_sm100_fp8_paged_mqa_logits/plan.md change 1), on every frontier with a KV stage reused (4 or more tasks on a CTA); the
 # marker-erased program is clean.
 _ORIGINAL_RACE = {"racecheck": "error"}
 _BENCH = tuple(original.SGLANG_BENCH_CONFIGS)
@@ -88,7 +88,6 @@ def _params(c):
 # pair of the atom (next_n), the head count (MMA N) and the context pattern (the splits per atom).
 _GPU_ONLY = covering(original.CONFIGS, pairs=("next_n", "num_heads", "context_pattern"),
                      covered=_SMALL + _LARGE + _PRESSURE + _BENCH, view=_params)
-_FRONTIER_LABELS = {c["label"] for c in _SMALL + _LARGE + _PRESSURE}
 
 
 def _lens(config):
@@ -120,7 +119,7 @@ _FAULTS = {
     # ---- change 1 (S1 KV ring): lane 0 releases the KV stage before the other lanes' scale reads are ordered
     # before it ----
     "no_kv_warp_sync": Fault(
-        """                    # Port: the warp's scale reads are ordered before lane 0's arrive (plan.md).
+        """                    # Port: the warp's scale reads are ordered before lane 0's arrive (records/deepgemm_sm100_fp8_paged_mqa_logits/plan.md).
                     txl.cuda.warp_sync()
 """,
         "",
@@ -128,7 +127,7 @@ _FAULTS = {
     # ---- change 2 (S1 accumulator): lane 0 releases the accumulator before the other lanes' fences are ordered
     # before it ----
     "no_accumulator_warp_sync": Fault(
-        """                        # Port: every lane's fence is ordered before lane 0's arrive (plan.md).
+        """                        # Port: every lane's fence is ordered before lane 0's arrive (records/deepgemm_sm100_fp8_paged_mqa_logits/plan.md).
                         txl.cuda.warp_sync()
 """,
         "",
@@ -136,14 +135,14 @@ _FAULTS = {
     # ---- change 3 (S1 KV and Q rings): the loaders overwrite scales / weights the math threads read through the
     # generic proxy, without fence.proxy.async ----
     "no_kv_proxy_fence": Fault(
-        """                # Port: the math threads' generic scale reads before the TMA overwrite (plan.md).
+        """                # Port: the math threads' generic scale reads before the TMA overwrite (records/deepgemm_sm100_fp8_paged_mqa_logits/plan.md).
                 txl.ptx.fence.proxy.async_.shared__cta()
 """,
         "",
         {_DEEP: "error"}),
     "no_q_proxy_fence": Fault(
         """                if reuse:
-                    # Port: the math threads' generic weight reads before the TMA overwrite (plan.md).
+                    # Port: the math threads' generic weight reads before the TMA overwrite (records/deepgemm_sm100_fp8_paged_mqa_logits/plan.md).
                     txl.ptx.fence.proxy.async_.shared__cta()
 """,
         "",
@@ -190,7 +189,7 @@ class FP8PagedMQALogits(Example):
                   "series": "keys", "size": n} for n in (1024, 2048, 4096))
     bench = _BENCH
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/deepgemm_sm100_fp8_paged_mqa_logits/plan.md).
     defects = (
         Defect('lane-0 kv_empty arrive without __syncwarp after warp reads', kind='sync', ptx='8.7.1', control='no_kv_warp_sync'),
         Defect('lane-0 accum_empty arrive without __syncwarp after fences', kind='sync', ptx='8.7.1', control='no_accumulator_warp_sync'),
@@ -239,35 +238,6 @@ class FP8PagedMQALogits(Example):
             "tensor_map_kv_scales": tensor_map(scales, (page, pages), (page * 4,), (page, 1), "float32"),
             "tensor_map_weights": tensor_map(weights, (heads, b * n), (heads * 4,), (heads, atom), "float32"),
         }
-
-    def gpu_inputs(self, config):
-        """The original's inputs; a frontier (checker or pressure case) takes the context lengths and the schedule
-        MK checked."""
-        import torch
-
-        data = original.prepare_data(**self.arguments(config))
-        if config["label"] in _FRONTIER_LABELS:
-            lens = data["context_lens"]
-            lens.copy_(torch.from_numpy(np.repeat(_lens(config), config["next_n"]).reshape(lens.shape)))
-            data["tirx_schedule_meta"] = torch.from_numpy(_schedule_meta(config)).to(lens.device)
-        return data
-
-    def gpu_launch(self, config, data):
-        import torch
-
-        from mvtools import compare
-
-        spec = data["config"]
-        maps = original._build_tirx_tensor_maps(data)
-        logits = original._allocate_logits(spec)
-        indices = data["indices"]
-        if indices is None:
-            indices = torch.empty((spec.batch_size,), dtype=torch.int32, device=data["context_lens"].device)
-        args = (spec.batch_size, spec.logits_stride, data["block_table"].stride(0), data["context_lens"].view(-1),
-                logits.view(-1), data["block_table"].view(-1), indices.view(-1), data["tirx_schedule_meta"].view(-1),
-                maps["tensor_map_q"].ptr, maps["tensor_map_kv"].ptr, maps["tensor_map_kv_scales"].ptr,
-                maps["tensor_map_weights"].ptr)
-        return compare.Launch(args, {"logits": logits}, keep=(data, maps, logits, indices))
 
 
 EXAMPLE = FP8PagedMQALogits()

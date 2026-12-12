@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""cuDNN SM100 CSA compressor forward kernel decomposed into Tasks; see plan.md."""
+"""cuDNN SM100 CSA compressor forward kernel decomposed into Tasks; see records/cudnn_sm100_csa_compressor_fwd/plan.md."""
 
 import tirx_kernels.tirx_lite as txl
 

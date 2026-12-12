@@ -38,7 +38,7 @@ def case(label, *, batch_size=1, next_n=1, max_num_pages=4, page_size=64, head_d
 # share of splits per CTA, from the context lengths.
 # Upstream on both kernels asks for review of shared reads of never-written bytes when an atom has fewer than 128
 # head rows: the Q scale buffers are padded to 128 elements and the in-place transposes read the padding. On the
-# original Racecheck also reports the weights' generic read vs the next Q TMA (plan.md's change) where the Q ring
+# original Racecheck also reports the weights' generic read vs the next Q TMA (records/deepgemm_sm100_fp4_paged_mqa_logits/plan.md's change) where the Q ring
 # wraps (4 or more atoms on a CTA).
 _PADDING = {"racecheck": "review", "synccheck": "review", "racecheck-port": "review", "synccheck-port": "review"}
 _PADDING_RACE = {**_PADDING, "racecheck": "error"}
@@ -78,7 +78,6 @@ _GPU_ONLY = covering(original.CONFIGS, pairs=("page_size", "max_num_pages"),
                      covered=_CHECKER_CASES + _PRESSURE_CASES + _GPU_BENCH_CASES,
                      view=lambda c: {k: c.get(k) for k in ("batch_size", "next_n", "max_num_pages", "num_heads",
                                                           "head_dim", "page_size", "logits_dtype", "varlen")})
-_FRONTIER_LABELS = {c["label"] for c in _CHECKER_CASES + _PRESSURE_CASES}
 
 
 def _config(config):
@@ -124,7 +123,7 @@ _FAULTS = {
     # without fence.proxy.async ----
     "no_q_proxy_fence": Fault(
         """                if reuse:
-                    # Port: the math threads' generic weight reads before the TMA overwrite (plan.md).
+                    # Port: the math threads' generic weight reads before the TMA overwrite (records/deepgemm_sm100_fp4_paged_mqa_logits/plan.md).
                     txl.ptx.fence.proxy.async_.shared__cta()
 """,
         "",
@@ -182,7 +181,7 @@ class DeepgemmSm100Fp4PagedMqaLogits(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/deepgemm_sm100_fp4_paged_mqa_logits/plan.md).
     defects = (
         Defect('no fence.proxy.async before Q TMA overwrites generically read weights', kind='proxy', ptx='9.7.9.26.2', control='no_q_proxy_fence', upstream='racecheck'),
     )
@@ -234,35 +233,6 @@ class DeepgemmSm100Fp4PagedMqaLogits(Example):
 
     def checker_options(self, config):
         return {"num_sm": config["num_sms"]}
-
-    def gpu_inputs(self, config):
-        """The original's inputs; a frontier (checker or pressure case) takes the context lengths and the schedule
-        MK checked."""
-        import torch
-
-        data = original.prepare_data(**_config(config))
-        if config["label"] in _FRONTIER_LABELS:
-            lens = data["context_lens"]
-            lens.copy_(torch.from_numpy(np.repeat(_lens(config), config["next_n"]).reshape(lens.shape)))
-            data["tirx_schedule_meta"] = torch.from_numpy(_schedule_meta(config)).to(lens.device)
-        return data
-
-    def gpu_launch(self, config, data):
-        import torch
-
-        from mvtools import compare
-
-        spec = data["config"]
-        maps = original._build_tirx_tensor_maps(data)
-        logits = original._allocate_logits(spec)
-        indices = data["indices"]
-        if indices is None:
-            indices = torch.empty((spec.batch_size,), dtype=torch.int32, device=data["context_lens"].device)
-        args = (spec.batch_size, spec.logits_stride, data["block_table"].stride(0), data["context_lens"].view(-1),
-                logits.view(-1), data["block_table"].view(-1), indices.view(-1), data["tirx_schedule_meta"].view(-1),
-                maps["tensor_map_q"].ptr, maps["tensor_map_sf_q"].ptr, maps["tensor_map_kv"].ptr,
-                maps["tensor_map_sf_kv"].ptr, maps["tensor_map_weights"].ptr)
-        return compare.Launch(args, {"logits": logits}, keep=(data, maps, logits, indices))
 
 
 EXAMPLE = DeepgemmSm100Fp4PagedMqaLogits()

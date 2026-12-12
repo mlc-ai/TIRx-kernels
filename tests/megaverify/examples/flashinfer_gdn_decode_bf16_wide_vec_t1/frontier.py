@@ -11,7 +11,6 @@ import ml_dtypes
 import numpy as np
 
 from examples.support import aligned_zeros
-from mvtools import compare
 
 from examples.example import Defect, Example, Fault, covering
 from . import program
@@ -150,7 +149,7 @@ _GPU_ONLY = tuple(
 
 
 _FAULTS = {
-    # The repair (plan.md): both half-warps store all eight normalized Q values to the same cells, as the source.
+    # The repair (records/flashinfer_gdn_decode_bf16_wide_vec_t1/plan.md): both half-warps store all eight normalized Q values to the same cells, as the source.
     "source_duplicate_q_stores": Fault(
         """                for i in range(ELEMS_PER_LANE // 2):
                     txl.ptx.st.shared.b32(
@@ -200,14 +199,14 @@ class FlashinferGdnDecodeBf16WideVecT1(Example):
     pressure = _PRESSURE_CASES
     gpu_only = _GPU_ONLY
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/flashinfer_gdn_decode_bf16_wide_vec_t1/plan.md).
     defects = (
         Defect('two half-warps store identical Q/K values to same shared cells', kind='same-value', ptx='8.7.1',
                control='source_duplicate_q_stores'),
     )
 
     def get_kernel(self, module, config):
-        # Checker and cost cases bind the launch extent and the state view to the case (plan.md); the original and
+        # Checker and cost cases bind the launch extent and the state view to the case (records/flashinfer_gdn_decode_bf16_wide_vec_t1/plan.md); the original and
         # the GPU cases keep the dynamic ABI.
         analysis = (
             _analysis(config)
@@ -266,25 +265,7 @@ class FlashinferGdnDecodeBf16WideVecT1(Example):
             "batch": np.int32(batch),
         }
 
-    def gpu_inputs(self, config):
-        return _config(config)
 
-    def gpu_launch(self, config, values):
-        import torch
-
-        # `prepare_data` draws `k` and `b_gate` with `torch.randn_like`, from the global RNG: seed it so every launch of
-        # a case (the original's and ours) gets the same inputs.
-        torch.manual_seed(int(values.get("seed", 0)) + 20260812)
-        data = original.prepare_data(**values)
-        return compare.Launch(
-            original._tirx_args(data),
-            {
-                "state": data["tirx_state"],
-                "intermediate": data["tirx_intermediate"],
-                "output": data["tirx_output"],
-            },
-            keep=data,
-        )
 
 
 EXAMPLE = FlashinferGdnDecodeBf16WideVecT1()

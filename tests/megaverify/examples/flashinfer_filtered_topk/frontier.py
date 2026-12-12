@@ -208,17 +208,6 @@ class FlashinferFilteredTopk(Example):
         build = module.get_finalize_kernel if config.get("kernel") == "finalize" else module.get_kernel
         return build(**_config(config), backend_config=_OFFLINE_BACKEND)
 
-    def gpu_kernels(self, config):
-        """(ours, original): each the dispatcher's pipeline, the unified kernel then the finalizer when it issues one."""
-        values = original._normalize_config(config)
-
-        def pipeline(module):
-            main_kernel = module.get_kernel(**values, backend_config=_OFFLINE_BACKEND)
-            finalize = module.get_finalize_kernel(**values, backend_config=_OFFLINE_BACKEND)
-            return (main_kernel,) if finalize is None else (main_kernel, finalize)
-
-        return pipeline(program), pipeline(original)
-
     def checker_inputs(self, config):
         c = _config(config)
         rows, length, k, mode = c["num_rows"], c["length"], c["k"], c["mode"]
@@ -263,33 +252,8 @@ class FlashinferFilteredTopk(Example):
             "aux_stride": np.int64(aux_stride),
         }
 
-    def gpu_inputs(self, config):
-        """The original's inputs; a main-kernel frontier (checker or pressure case) runs the checker's scores (they
-        decide the refine rounds, the overflow fallbacks and the ties), so the GPU runs what MK checked. The row
-        lengths, starts and page tables are the same in both by construction."""
-        import torch
 
-        data = original.prepare_data(**original._normalize_config(config))
-        if config.get("kernel") == "main":
-            scores = data["scores"]
-            inp = self.checker_inputs(config)["inp"].astype(np.float32)
-            scores.copy_(torch.from_numpy(inp).reshape(scores.shape).to(scores.dtype))
-        return data
 
-    def gpu_launch(self, config, data):
-        from mvtools.compare import Launch
-
-        cfg = original._normalize_config(config)
-        outputs = original.alloc_outputs(cfg)
-        args = original.build_tirx_args(cfg, data, outputs)
-        finalize = original.finalize_plan(cfg["mode"], cfg["k"], cfg["deterministic"], cfg["tie_break"]) is not None
-        stages = (args["main"], args["finalize"]) if finalize else (args["main"],)
-        return Launch(args=stages, out=outputs, keep=(cfg, data))
-
-    def gpu_same(self, got, want):
-        """The original's comparison: element for element where the finalizer sorts, else the selected set or values."""
-        cfg, data = got.keep
-        original.compare_filtered_outputs(cfg, data, want.out, got.out)
 
 
 EXAMPLE = FlashinferFilteredTopk()

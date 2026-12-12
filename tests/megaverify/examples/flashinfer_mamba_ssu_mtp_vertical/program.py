@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""FlashInfer selective-state-update MTP vertical kernel decomposed into Tasks; see plan.md."""
+"""FlashInfer selective-state-update MTP vertical kernel decomposed into Tasks; see records/flashinfer_mamba_ssu_mtp_vertical/plan.md."""
 
 from typing import Any
 
@@ -136,7 +136,7 @@ def get_kernel(*, backend_config=None, **kwargs: Any):
         bar_full = txl.MBarrier(smem, 3)
         bar_out = txl.MBarrier(smem, 3)
         bar_done = txl.MBarrier(smem, 3)
-        # Port (plan.md): each barrier counts only its givers (the source also counted its waiters' arrivals).
+        # Port (records/flashinfer_mamba_ssu_mtp_vertical/plan.md): each barrier counts only its givers (the source also counted its waiters' arrivals).
         bar_bc.init(32)
         bar_empty.init(128)
         bar_full.init(1)
@@ -247,7 +247,7 @@ def get_kernel(*, backend_config=None, **kwargs: Any):
                         txl.reinterpret(dt_value, ty="uint32"),
                     )
 
-            # Port (plan.md): the group's lane-0 dt values (s_dt) cross warps at this barrier (the source ordered them
+            # Port (records/flashinfer_mamba_ssu_mtp_vertical/plan.md): the group's lane-0 dt values (s_dt) cross warps at this barrier (the source ordered them
             # by every update thread's arrival on full).
             txl.ptx.bar.sync(txl.cast(1 + group, "uint32"), txl.uint32(128))
             wait(full_link, group,
@@ -345,7 +345,7 @@ def get_kernel(*, backend_config=None, **kwargs: Any):
                             PHILOX_ROUNDS=PHILOX_ROUNDS,
                         )
                         with txl.unroll(4) as ri:
-                            # Port: cvt.rs.f16x2 takes rbits with zero reserved bits (plan.md).
+                            # Port: cvt.rs.f16x2 takes rbits with zero reserved bits (records/flashinfer_mamba_ssu_mtp_vertical/plan.md).
                             txl.ptx.mov.b32(row_random[wr, ri], txl.bitwise_and(random_words[ri], txl.uint32(0x1FFF1FFF)))
 
                 step = txl.local_scalar("int32", init=0)

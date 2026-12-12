@@ -143,7 +143,7 @@ def _no_call(call, frontiers):
 
 
 _FAULTS = {
-    # ---- the repairs (plan.md, changes 1-3) ----
+    # ---- the repairs (records/cudnn_sm100_dense_blockscaled_gemm_persistent_amax/plan.md, changes 1-3) ----
     'final_read_wait': Fault(
         '                txl.ptx.cp.async_.bulk.wait_group(0)\n',
         '                txl.ptx.cp.async_.bulk.wait_group.read(0)\n',
@@ -201,7 +201,7 @@ class CudnnSm100DenseBlockscaledGemmPersistentAmax(Example):
     meta = frozenset(["clusters"])
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/cudnn_sm100_dense_blockscaled_gemm_persistent_amax/plan.md).
     defects = (
         Defect('no tcgen05.wait::ld before accumulator release', kind='async', ptx='9.7.18.6.4.5', control='no_load_wait'),
         Defect('no tcgen05 fences around accumulator handoff (acc_full/acc_empty)', kind='tcgen05', ptx='', control='no_acc_fence'),
@@ -233,24 +233,7 @@ class CudnnSm100DenseBlockscaledGemmPersistentAmax(Example):
     def checker_options(self, case):
         return {}
 
-    def gpu_inputs(self, case):
-        return original.prepare_data(**_config(case))
 
-    def gpu_launch(self, case, values):
-        import torch
-
-        from mvtools import compare
-
-        # The output starts at 0xA5: a byte the kernel does not write compares unequal.
-        out = torch.full_like(values["tirx_output"]["raw"], 0xA5)
-        amax = torch.zeros_like(values["tirx_amax"])
-        args = (values["a"]["raw"], values["b"]["raw"], values["sfa"].view(torch.uint8).reshape(-1),
-                values["sfb"].view(torch.uint8).reshape(-1), out, amax)
-
-        def reset():
-            amax.zero_()
-
-        return compare.Launch(args, {"output": out, "amax": amax}, reset=reset, keep=values)
 
 
 EXAMPLE = CudnnSm100DenseBlockscaledGemmPersistentAmax()

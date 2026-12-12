@@ -90,7 +90,7 @@ def _arm_before_copies():
     src = Path(program.__file__).read_text()
     head = ("                    txl.ptx.bar.warp.sync(txl.uint32(0xFFFFFFFF))\n"
             "                    txl.ptx[\"fence.proxy.async.shared::cta\"]()\n")
-    give = ("                    # Port: the source arms ab_full before the stage's copies (plan.md).\n"
+    give = ("                    # Port: the source arms ab_full before the stage's copies (records/cudnn_sm100_proj_rope_mxfp8_mxfp8in/plan.md).\n"
             "                    with txl.if_(_elected()):\n"
             "                        with txl.then_():\n"
             "                            mk.give(ab_full, item, at=(handle_stage,), completion=\"target\", tx=40_960,\n"
@@ -100,7 +100,7 @@ def _arm_before_copies():
 
 
 _FAULTS = {
-    # ---- the port difference and the repairs (plan.md, changes 1-3) ----
+    # ---- the port difference and the repairs (records/cudnn_sm100_proj_rope_mxfp8_mxfp8in/plan.md, changes 1-3) ----
     "arm_before_copies": _arm_before_copies(),
     "no_acc_fence": warned(Fault(
         "                        txl.ptx.tcgen05.fence__before_thread_sync()\n", "", _error(_S)), 'W-tcgen'),
@@ -169,7 +169,7 @@ class CudnnSm100ProjRopeMxfp8Mxfp8in(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/cudnn_sm100_proj_rope_mxfp8_mxfp8in/plan.md).
     defects = (
         Defect('no tcgen05 fences around the accumulator handoff', kind='tcgen05', ptx='9.7.17.6.4.4',
                control='no_acc_fence'),
@@ -200,21 +200,7 @@ class CudnnSm100ProjRopeMxfp8Mxfp8in(Example):
             "out_scales_col": np.zeros((t // original._BLOCK) * h * original._HEAD_DIM, np.uint8),
         }
 
-    def gpu_inputs(self, config):
-        return original.prepare_data(**_config(config))
 
-    def gpu_launch(self, config, data):
-        import torch
-
-        from mvtools import compare
-
-        out = {name: torch.empty_like(tensor) for name, tensor in data["tirx"].items()}
-        args = (data["x_code"].view(torch.uint8).reshape(-1), data["x_scale"].reshape(-1),
-                data["w_code"].view(torch.uint8).reshape(-1), data["w_scale"].reshape(-1),
-                data["cos"].reshape(-1), data["sin"].reshape(-1),
-                out["out_fp8_row"].view(torch.uint8).reshape(-1), out["out_scales_row"].reshape(-1),
-                out["out_fp8_col"].view(torch.uint8).reshape(-1), out["out_scales_col"].reshape(-1))
-        return compare.Launch(args, out, keep=(data, out))
 
 
 EXAMPLE = CudnnSm100ProjRopeMxfp8Mxfp8in()

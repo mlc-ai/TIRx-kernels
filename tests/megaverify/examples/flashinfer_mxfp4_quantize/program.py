@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""FlashInfer MXFP4 quantization decomposed into Tasks; see plan.md."""
+"""FlashInfer MXFP4 quantization decomposed into Tasks; see records/flashinfer_mxfp4_quantize/plan.md."""
 
 import tirx_kernels.tirx_lite as txl
 

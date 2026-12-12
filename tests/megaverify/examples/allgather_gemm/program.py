@@ -124,7 +124,7 @@ _CVT_F32X2 = "cvt.rn.f16x2.f32"
 PIPE_CYCLE = (K // BLK_K) // PIPELINE_DEPTH
 PIPE_REMAIN_NUM = (K // BLK_K) % PIPELINE_DEPTH
 assert PIPELINE_DEPTH == 4
-# Port: with no-op stages CTA 1's producer also arrives on CTA 0's ab_full (plan.md, defect of the original).
+# Port: with no-op stages CTA 1's producer also arrives on CTA 0's ab_full (records/allgather_gemm/plan.md, defect of the original).
 CTA1_ARRIVES = PIPE_REMAIN_NUM > 0
 
 assert M % (NUM_CONSUMER * BLK_M * CTA_GROUP) == 0
@@ -661,7 +661,7 @@ def _make_device_kernel(*, backend_config=None):
         # Launch ids: a task's sources [0, 2 TASK_COUNT), output boxes [2, 6) TASK_COUNT, then staging rows and the
         # padded stages' slots.
         launcher = mk.link()
-        # Both CTAs' copies complete on CTA 0's ab_full; with no-op stages CTA 1 also arrives there (plan.md).
+        # Both CTAs' copies complete on CTA 0's ab_full; with no-op stages CTA 1 also arrives there (records/allgather_gemm/plan.md).
         if CTA1_ARRIVES:
             ab_full = mk.link(mk.contracts.Mbarrier, ab_pipe.full, remote=0, scope="cluster")
         else:
@@ -688,7 +688,7 @@ def _make_device_kernel(*, backend_config=None):
             return own((tmem_addr, slot * MMA_N, slot * MMA_N + MMA_N), ctas=ctas)
 
         # A no-op stage's handoffs carry nothing: its slot stays with the load task, which takes the slots of the
-        # padded stages from the launch once and keeps them across the no-op stages (plan.md).
+        # padded stages from the launch once and keeps them across the no-op stages (records/allgather_gemm/plan.md).
         for stage in range(PIPELINE_DEPTH):
             mk.give(ab_empty, stage, at=(stage, 0), owns=() if tail_stage(stage) else ab_slot(stage, ctas=(0, 2)),
                     completion="init")
@@ -730,7 +730,7 @@ def _make_device_kernel(*, backend_config=None):
                     tmem_addr.ptr_to([0]), txl.uint32(N_COLS)
                 )
 
-        # Port: the barriers' initialization fenced before the cluster barrier publishes it (plan.md).
+        # Port: the barriers' initialization fenced before the cluster barrier publishes it (records/allgather_gemm/plan.md).
         txl.ptx.fence.mbarrier_init.release.cluster()
         txl.ptx.barrier.cluster.arrive()
         txl.ptx.barrier.cluster.wait()
@@ -803,7 +803,7 @@ def _make_device_kernel(*, backend_config=None):
 
                                     def tma_load(is_remain, ks, tile_idx):
                                         stage_k = tile_idx * BLK_K
-                                        # A padded stage's slot of the first cycle is held already (plan.md).
+                                        # A padded stage's slot of the first cycle is held already (records/allgather_gemm/plan.md).
                                         held = ((ks >= PIPE_REMAIN_NUM) & (tile_idx < PIPELINE_DEPTH)
                                                 if PIPE_REMAIN_NUM > 0 and not is_remain else False)
                                         mk.take(ab_empty, ks, at=(ks, ab_state.phase), owns=ab_slot(ks, held=held))
@@ -891,7 +891,7 @@ def _make_device_kernel(*, backend_config=None):
                                                         * F16_BYTES,
                                                         )
                                             with txl.else_():
-                                                # Port: CTA 1's arrival of 0 bytes (plan.md).
+                                                # Port: CTA 1's arrival of 0 bytes (records/allgather_gemm/plan.md).
                                                 mk.give(ab_full, ks, at=(ks,), owns=ab_slot(ks),
                                                         completion="target", tx=0 if CTA1_ARRIVES else None)
 
@@ -903,7 +903,7 @@ def _make_device_kernel(*, backend_config=None):
                                             with txl.then_():
                                                 mk.give(ab_full, ks, at=(ks,), owns=(), completion="thread")
                                         if CTA1_ARRIVES:
-                                            # Port: CTA 1's arrival after its wait (plan.md).
+                                            # Port: CTA 1's arrival after its wait (records/allgather_gemm/plan.md).
                                             with txl.if_(cbx != 0):
                                                 with txl.then_():
                                                     mk.give(ab_full, ks, at=(ks,), owns=(), completion="thread")
@@ -999,7 +999,7 @@ def _make_device_kernel(*, backend_config=None):
                         & (warp_id_in_cta < (NUM_CONSUMER + 1) * WARP_NUMBER)
                     ):
                         with txl.then_():
-                            # Port: the warpgroup synchronizes between two setmaxnreg (plan.md).
+                            # Port: the warpgroup synchronizes between two setmaxnreg (records/allgather_gemm/plan.md).
                             txl.cuda.warpgroup_sync(2)
                             producer_regs.emit()
                             emit_producer_roles()
@@ -1038,7 +1038,7 @@ def _make_device_kernel(*, backend_config=None):
                             # output staging read only the register payload.  Let
                             # the producer reuse TMEM while that tail executes.
                             if i == MMA_N // TMEM_LD_SIZE - 1:
-                                # Port: the lane's TMEM loads before its arrival (plan.md).
+                                # Port: the lane's TMEM loads before its arrival (records/allgather_gemm/plan.md).
                                 txl.ptx.tcgen05.fence__before_thread_sync()
                                 mk.give(out_empty, wg_id, at=(wg_id,), owns=accumulator(wg_id))
 
@@ -1140,7 +1140,7 @@ def get_kernel(
     if requested != active:
         specialized = load_specialized_module(
             package=__package__,
-            # Port: the program's own specialization (plan.md).
+            # Port: the program's own specialization (records/allgather_gemm/plan.md).
             stem="allgather_gemm_program",
             source=__file__,
             key=requested,

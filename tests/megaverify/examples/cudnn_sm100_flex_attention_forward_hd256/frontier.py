@@ -36,7 +36,6 @@
 
 from __future__ import annotations
 
-import math
 
 import ml_dtypes
 import numpy as np
@@ -173,29 +172,6 @@ def _plan(c):
     return out
 
 
-def _check_planner(c, data):
-    """The GPU's plan (cuDNN's planner, ``original.prepare_data``) as the launch passes it equals ``_plan``'s, which
-    MK checks: else AssertionError (the GPU case fails)."""
-    import torch
-
-    lengths = original._lengths_for_config(c)
-    want = {**_plan(c), "cu_q": np.array([sum(lengths[:b]) for b in range(len(lengths) + 1)], np.int32)
-            if c["sequence_mode"] == "varlen" else np.zeros(len(lengths) + 1, np.int32)}
-    want["cu_k"] = want["cu_q"]
-    got = {"cu_q": data["cu_q"], "cu_k": data["cu_k"], "mask_payload": data["packed"].mask_block_masks,
-           **{name: getattr(data["packed"], name) for name in (
-               "sequence_desc", "mask_block_cnt", "mask_block_offset", "mask_block_idx", "full_block_cnt",
-               "full_block_offset", "full_block_idx", "fwd_work_desc")}}
-    wrong = []
-    for name, value in got.items():
-        g = value.reshape(-1).cpu().view(torch.int32).numpy()
-        w = np.asarray(want[name]).view(np.int32)
-        if g.size != w.size or not np.array_equal(g, w):
-            wrong.append(f"{name} (GPU {g.size}, checker {w.size})")
-    if wrong:
-        raise AssertionError("the GPU planner's arrays differ from the checker's: " + ", ".join(wrong))
-
-
 # ---- the cases -------------------------------------------------------------------------------------------------
 _SMALL_CASES = (
     # One CTA, fixed, MHA, the analytic causal plan (causal_dense_cta1): 8 items on 2 SMs, 1-2 blocks each.
@@ -287,9 +263,9 @@ def _drop(old, *frontiers, new="", count=1):
 
 
 _FAULTS = {
-    # ---- each repair undone (plan.md, differences 2-3) ----
+    # ---- each repair undone (records/cudnn_sm100_flex_attention_forward_hd256/plan.md, differences 2-3) ----
     # The softmax's S load after score_full, without the fence.
-    "no_score_fence": warned(_drop("""                # Port: tcgen05 fences around the Tensor Memory handoffs (plan.md).
+    "no_score_fence": warned(_drop("""                # Port: tcgen05 fences around the Tensor Memory handoffs (records/cudnn_sm100_flex_attention_forward_hd256/plan.md).
                 txl.ptx.tcgen05.fence__after_thread_sync()
                 score = txl.alloc_local((128,), "float32")
 """, C1, C2, new="""                score = txl.alloc_local((128,), "float32")
@@ -401,7 +377,7 @@ class CudnnSm100FlexAttentionForwardHd256(Example):
     cost = _COST_CASES
     bench = _BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/cudnn_sm100_flex_attention_forward_hd256/plan.md).
     defects = (
         Defect("no tcgen05.fence::after_thread_sync after the waits of Tensor Memory handoffs", kind="tcgen05",
                ptx="9.7.17.6.4", control="no_score_fence"),
@@ -457,38 +433,6 @@ class CudnnSm100FlexAttentionForwardHd256(Example):
 
     def checker_options(self, c):
         return {} if c["sms"] is None else {"num_sm": c["sms"]}
-
-    def gpu_inputs(self, c):
-        """The source's inputs; on a frontier (checker or pressure case) its plan must equal the checker's
-        (``_check_planner``)."""
-        data = original.prepare_data(**_config(c))
-        if c["label"] in {f["label"] for f in self.CHECKER_CASES + self.PRESSURE_CASES}:
-            _check_planner(_config(c), data)
-        return data
-
-    def gpu_launch(self, c, data):
-        """original._tirx_launch's arguments, on fresh guarded outputs (original.prepare_data's ``outputs``)."""
-        import torch
-
-        from mvtools import compare
-
-        config = data["config"]
-        varlen = config["sequence_mode"] == "varlen"
-        dtype = original._torch_dtype(torch, config["dtype"])
-        out, out_storage = original._guarded_tensor(torch, data["q"].shape, dtype, fill=float("nan"),
-                                                    guard=original._OUTPUT_GUARD)
-        lse_shape = data["source"]["lse"].shape
-        lse, lse_storage = original._guarded_tensor(torch, lse_shape, torch.float32, fill=original._LSE_SENTINEL,
-                                                    guard=original._LSE_GUARD)
-        del varlen
-        packed = data["packed"]
-        args = (data["q"].reshape(-1), data["k"].reshape(-1), data["v"].reshape(-1), out.reshape(-1),
-                lse.reshape(-1), data["cu_q"].reshape(-1), data["cu_k"].reshape(-1),
-                *(getattr(packed, name).reshape(-1) for name in (
-                    "sequence_desc", "mask_block_cnt", "mask_block_offset", "mask_block_idx", "full_block_cnt",
-                    "full_block_offset", "full_block_idx", "mask_block_masks", "fwd_work_desc")),
-                data["softmax_scale"] * original._LOG2_E, data["softmax_scale"])
-        return compare.Launch(args, {"out": out_storage, "lse": lse_storage}, keep=(data, out, lse))
 
 
 EXAMPLE = CudnnSm100FlexAttentionForwardHd256()

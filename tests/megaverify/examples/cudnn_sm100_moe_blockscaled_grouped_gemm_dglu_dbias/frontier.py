@@ -17,7 +17,7 @@ _PROGRAM = __import__("pathlib").Path(__file__).with_name("program.py")
 from examples.support import aligned_zeros
 from . import program
 from tirx_kernels.ported.cudnn.dglu import moe_blockscaled_grouped_gemm_dglu_dbias as original
-from tirx_kernels.ported.cudnn.dglu._moe_blockscaled_grouped_gemm_dglu_dbias import data as original_data, kernel as original_kernel, spec
+from tirx_kernels.ported.cudnn.dglu._moe_blockscaled_grouped_gemm_dglu_dbias import kernel as original_kernel, spec
 
 _BACKEND = {"cuda": {"arch": "sm_100a"}}
 
@@ -177,7 +177,7 @@ def _without(text, frontiers, new=""):
 
 
 _FAULTS = {
-    # ---- the repairs undone (plan.md, defects 1-6): one per (situation, mechanism) of each ----
+    # ---- the repairs undone (records/cudnn_sm100_moe_blockscaled_grouped_gemm_dglu_dbias/plan.md, defects 1-6): one per (situation, mechanism) of each ----
     # Defect 1, the accumulator's early release (S1 accumulator, S4 pair): the release fence, the warp sync, the
     # acquire fence after the waits (no_fence_after_acc_full stands for the one after acc_empty), the pair scope.
     "no_release_fence": warned(_without("                              txl.ptx.tcgen05.fence__before_thread_sync()\n",
@@ -194,7 +194,7 @@ _FAULTS = {
     "no_b_tensormap_acquire": _without(
         '                    txl.ptx["fence.proxy.tensormap::generic.acquire.gpu"](b_desc)\n', (_DISC_PAIR, _DYN_DISC)),
     # Defects 4 and 5, the dynamic scheduler's slot release and teardown on a cluster (S4, S6); a cluster that is
-    # one pair orders the last arrival through the deallocation handshake (plan.md, defect 5).
+    # one pair orders the last arrival through the deallocation handshake (records/cudnn_sm100_moe_blockscaled_grouped_gemm_dglu_dbias/plan.md, defect 5).
     "no_sched_tail": _without('            if sched == "dynamic" and cluster_size > 1:\n                # The peers\' last',
                               (_DYN4,), new='            if False:\n                # The peers\' last'),
     # Defect 6, the last record's loads before the deallocation.
@@ -282,7 +282,7 @@ class CudnnSm100MoeBlockscaledGroupedGemmDgluDbias(Example):
     cost = _COST
     bench = _BENCH
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/cudnn_sm100_moe_blockscaled_grouped_gemm_dglu_dbias/plan.md).
     defects = (
         Defect("no tcgen05.fence::before_thread_sync before the accumulator's early release", kind="tcgen05",
                ptx="9.7.17.6.4.4", control="no_release_fence"),
@@ -371,77 +371,8 @@ class CudnnSm100MoeBlockscaledGroupedGemmDgluDbias(Example):
         targets = self._targets.pop(case["label"], None)
         return {"allocations": targets} if targets else {}
 
-    def gpu_inputs(self, case):
-        with clusters(case):
-            return original.prepare_data(**_config(case))
 
-    def gpu_launch(self, case, data):
-        import torch
 
-        from mvtools import compare
-
-        derived, config = data["derived"], data["config"]
-        discrete = config["weight_mode"] == "discrete"
-        outputs = original_data._output_set(torch, derived, config)
-        out = {"d_row": outputs["d_row"]["raw"]}
-        main = [data["a"]["raw"], data["b_ptrs"] if discrete else data["b"]["raw"], data["sfa"]["raw"],
-                data["sfb_ptrs"] if discrete else data["sfb"]["raw"], data["c"]["raw"], outputs["d_row"]["raw"]]
-        if derived["generate_sfd"]:
-            main += [outputs["d_col"]["raw"], outputs["sfd_row"]["raw"], outputs["sfd_col"]["raw"],
-                     data["norm_const"]]
-            out.update(d_col=outputs["d_col"]["raw"], sfd_row=outputs["sfd_row"]["raw"],
-                       sfd_col=outputs["sfd_col"]["raw"])
-        if derived["generate_amax"]:
-            main.append(outputs["amax"].reshape(-1))
-            out["amax"] = outputs["amax"]
-        main += [data["padded_offsets"], data["alpha"], data["beta"]]
-        if config["with_prob"]:
-            main += [data["prob"].reshape(-1), outputs["dprob"].reshape(-1)]
-            out["dprob"] = outputs["dprob"]
-        if derived["generate_dbias"]:
-            main.append(outputs["dbias"].view(torch.uint8).reshape(-1))
-            out["dbias"] = outputs["dbias"]
-        if outputs["workspace"] is not None:
-            main.append(outputs["workspace"])
-        if derived["needs_helper"]:
-            helper = (data["b_ptrs"] if discrete else data["padded_offsets"],
-                      data["sfb_ptrs"] if discrete else data["padded_offsets"], outputs["workspace"])
-            args = (helper, tuple(main))
-        else:
-            args = tuple(main)
-        return compare.Launch(args, out, keep=(data, outputs))
-
-    def gpu_same(self, got, want):
-        """D, D_col, the scale factors and amax byte for byte (amax is a maximum: order-free). dprob and dbias are
-        sums of global reductions from several CTAs, in hardware order: with at most two contributions per element
-        (0 + a + b) the sum is exact and compared byte for byte; with more, the original against itself differs too,
-        and they agree within the original's own tolerance."""
-        import torch
-
-        from mvtools import compare
-
-        derived, config = got.keep[0]["derived"], got.keep[0]["config"]
-        exact = [name for name in ("d_row", "d_col", "sfd_row", "sfd_col", "amax") if name in want.out]
-        compare.same_bytes(compare.Launch((), {name: got.out[name] for name in exact}),
-                           compare.Launch((), {name: want.out[name] for name in exact}))
-        if "dprob" in want.out:
-            tiles_n = -(-derived["N"] // derived["cta_tile_shape_mnk"][1])
-            g, w = got.out["dprob"].reshape(-1), want.out["dprob"].reshape(-1)
-            if tiles_n <= 2:
-                assert torch.equal(g.view(torch.int32), w.view(torch.int32)), "dprob"
-            else:
-                scale = float(w.abs().max())
-                torch.testing.assert_close(g, w, rtol=1e-4, atol=1e-4 * scale)
-        if "dbias" not in want.out:
-            return
-        tiles_m = max(spec.align_up(rows, spec.FIX_PAD_SIZE) for rows in config["group_m_list"]) \
-            // derived["cta_tile_shape_mnk"][0]
-        g, w = got.out["dbias"][:, :, 0], want.out["dbias"][:, :, 0]
-        if tiles_m <= 2:
-            assert torch.equal(g.view(torch.int16), w.view(torch.int16)), "dbias"
-        else:
-            atol = original_data._dbias_tolerance(torch, config, derived, w.float())
-            torch.testing.assert_close(g.float(), w.float(), rtol=original_data._BASE_RTOL, atol=atol)
 
 
 EXAMPLE = CudnnSm100MoeBlockscaledGroupedGemmDgluDbias()

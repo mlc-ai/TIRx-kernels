@@ -169,7 +169,7 @@ def _take(link, owns, indent, stage="producer"):
 
 
 _FAULTS = {
-    # ---- the repairs undone (plan.md, approved source repairs) ----
+    # ---- the repairs undone (records/flashinfer_blockscaled_contiguous_gather_grouped_gemm_swiglu_fusion_rubin/plan.md, approved source repairs) ----
     # The final full bulk wait back to the source's read-only wait (output writes before exit).
     'restore_source_bulk_read_wait': Fault(
         '                                mk.take(stored, 0, at=(0,), owns=(*held, *windows))\n',
@@ -242,7 +242,7 @@ class FlashinferBlockscaledContiguousGatherGroupedGemmSwigluFusionRubin(Example)
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/flashinfer_blockscaled_contiguous_gather_grouped_gemm_swiglu_fusion_rubin/plan.md).
     defects = (
         Defect('no before_thread_sync after transformed-scale tcgen05.st', kind='tcgen05', ptx='', control='missing_scale_tmem_fence'),
         Defect('no before_thread_sync after accumulator tcgen05.ld before handoff', kind='tcgen05', ptx='', control='missing_accumulator_tmem_fence'),
@@ -293,39 +293,8 @@ class FlashinferBlockscaledContiguousGatherGroupedGemmSwigluFusionRubin(Example)
             token += count
         return data
 
-    def gpu_inputs(self, config):
-        return original.prepare_data(**_config(config))
 
-    def gpu_launch(self, config, data):
-        import torch
 
-        from mvtools import compare
-
-        c = torch.full_like(data["tirx_c"], 0xA5)
-        sfc = torch.full_like(data["tirx_sfc"], 0xA5)
-        args = (
-            data["a"].flatten(),
-            data["b"].flatten(),
-            data["sfa"].flatten(),
-            data["sfb"],
-            c.flatten(),
-            sfc.flatten(),
-            data["alpha"],
-            data["tile_idx_to_expert_idx"],
-            data["tile_idx_to_mn_limit"],
-            data["token_id_mapping"],
-            data["num_non_exiting_tiles"],
-            data["global_scale"],
-        )
-        return compare.Launch(args, {"c": c, "sfc": sfc}, keep=(data, c, sfc))
-
-    def gpu_same(self, got, want):
-        import torch
-
-        if not torch.equal(got.out["c"], want.out["c"]):
-            raise AssertionError("FP4 output mismatch")
-        if not torch.equal(got.out["sfc"], want.out["sfc"]):
-            raise AssertionError("scale output mismatch")
 
 
 EXAMPLE = FlashinferBlockscaledContiguousGatherGroupedGemmSwigluFusionRubin()

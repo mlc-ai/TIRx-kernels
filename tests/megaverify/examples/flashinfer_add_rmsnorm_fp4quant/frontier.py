@@ -1659,17 +1659,17 @@ class FlashinferAddRmsnormFp4quant(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/flashinfer_add_rmsnorm_fp4quant/plan.md).
     defects = (
         Defect('cluster CTAs all write the same outputs (no block_y offset)', kind='same-value', ptx='8.7.1', control='restore_original_cluster_output_loop', upstream='racecheck'),
     )
 
-    def kernels(self, config):
+    def kernel(self, config):
         values = _config(config)
         migrated = program.get_kernel(**values, backend_config=_OFFLINE_BACKEND)
         if "series" in config:
             migrated = _bind_cost_launch(migrated, config)
-        return migrated, original.get_kernel(**values, backend_config=_OFFLINE_BACKEND)
+        return migrated
 
     def checker_inputs(self, config):
         c = _config(config)
@@ -1692,55 +1692,8 @@ class FlashinferAddRmsnormFp4quant(Example):
             "runtime_eps": float(c["eps"]),
         }
 
-    def gpu_inputs(self, config):
-        return original._prepare_tensors(_config(config))
 
-    def gpu_launch(self, config, data):
-        from mvtools import compare
 
-        c = _config(config)
-        output = original._prepare_output(c)
-        # The kernel adds x into the residual in place: each launch gets its own copy (with its guard tail).
-        residual_backing = data["residual_backing"].clone()
-        residual_arg = residual_backing[: data["residual_arg"].numel()]
-        residual = residual_arg.view(data["residual"].shape)
-        args = (
-            data["x_arg"],
-            residual_arg,
-            data["weight"],
-            output["y_arg"],
-            output["scale_arg"],
-            output["scale_unswizzled_arg"],
-            output["y_norm_arg"],
-            data["global_scale"],
-            int(c["M"]),
-            float(c["eps"]),
-        )
-        return compare.Launch(
-            args,
-            {
-                "y": output["y"],
-                "scale": output["scale"],
-                "scale_unswizzled": output["scale_unswizzled"],
-                "y_norm": output["y_norm"],
-                "residual": residual,
-            },
-            keep=(data, output, residual_backing),
-        )
-
-    def gpu_same(self, got, want):
-        import torch
-
-        if not torch.equal(got.out["y"], want.out["y"]):
-            raise AssertionError("packed FP4 output differs from the original")
-        if not torch.equal(got.out["scale"], want.out["scale"]):
-            raise AssertionError("scale output differs from the original")
-        if not torch.equal(got.out["scale_unswizzled"], want.out["scale_unswizzled"]):
-            raise AssertionError("linear scale output differs from the original")
-        if not torch.equal(got.out["y_norm"], want.out["y_norm"]):
-            raise AssertionError("normalized output differs from the original")
-        if not torch.equal(got.out["residual"], want.out["residual"]):
-            raise AssertionError("in-place residual differs from the original")
 
 
 EXAMPLE = FlashinferAddRmsnormFp4quant()

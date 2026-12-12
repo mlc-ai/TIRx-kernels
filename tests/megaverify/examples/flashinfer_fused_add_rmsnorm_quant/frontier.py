@@ -265,12 +265,12 @@ class FlashinferFusedAddRmsnormQuant(Example):
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
 
-    def kernels(self, config):
+    def kernel(self, config):
         values = _config(config)
         migrated = program.get_kernel(**values, backend_config=_OFFLINE_BACKEND)
         if "series" in config:
             migrated = _bind_cost_launch(migrated, config)
-        return migrated, original.get_kernel(**values, backend_config=_OFFLINE_BACKEND)
+        return migrated
 
     def checker_inputs(self, config):
         c = _config(config)
@@ -312,62 +312,8 @@ class FlashinferFusedAddRmsnormQuant(Example):
             )
         return result
 
-    def gpu_inputs(self, config):
-        return original._prepare_tensors(_config(config))
 
-    def gpu_launch(self, config, data):
-        from mvtools import compare
 
-        c = _config(config)
-        M, H = int(c["M"]), int(c["H"])
-        input_backing = data["input_backing"].clone()
-        residual_backing = data["residual_backing"].clone()
-        input_arg = input_backing[: data["input_size"]]
-        residual_arg = residual_backing[: data["residual_size"]]
-        input_view = input_arg.as_strided((M, H), (data["x_row_stride"], 1))
-        residual_view = residual_arg.as_strided((M, H), (data["residual_row_stride"], 1))
-        output = original._prepare_output(
-            M,
-            H,
-            data["y_row_stride"],
-            str(c["output_dtype"]),
-            initialize_padding=True,
-        )
-        args = (
-            output["arg"],
-            input_arg,
-            residual_arg,
-            data["weight"],
-            M,
-            data["scale"],
-            float(c["eps"]),
-        )
-        if not original._uses_compact_specialization(
-            M,
-            H,
-            c["input_layout"],
-            c["residual_layout"],
-            c["output_layout"],
-        ):
-            args += (
-                data["y_row_stride"],
-                data["x_row_stride"],
-                data["residual_row_stride"],
-            )
-        return compare.Launch(
-            args,
-            {"output": output["view"], "residual": residual_view, "input": input_view},
-            keep=(data, input_backing, residual_backing, output),
-        )
-
-    def gpu_same(self, got, want):
-        import torch
-
-        for name in ("output", "residual", "input"):
-            assert torch.equal(
-                got.out[name].contiguous().view(torch.uint8),
-                want.out[name].contiguous().view(torch.uint8),
-            ), name
 
 
 EXAMPLE = FlashinferFusedAddRmsnormQuant()

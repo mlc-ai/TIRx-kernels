@@ -26,7 +26,7 @@ def case(label, dtype, batch, seq_len, k, mode="plain", pattern="unique", idx_dt
             "label": label}
 
 
-# Upstream on the original of single-CTA rows with four rounds: Racecheck reports the round-reset race of plan.md;
+# Upstream on the original of single-CTA rows with four rounds: Racecheck reports the round-reset race of records/flashinfer_fast_topk_clusters/plan.md;
 # Synccheck asks for review of shared reads of never-written bytes there (clean on the port, with the barrier).
 _ORIGINAL_RACE = {"racecheck": "error", "synccheck": "review"}
 _SMALL_CASES = (
@@ -45,7 +45,7 @@ _SMALL_CASES = (
     {**case("f32_ragged_neg", "float32", 2, 4096, 256, mode="ragged", pattern="neg"), "expected_verdicts": _ORIGINAL_RACE},
     case("f32_plain_i64_trivial", "float32", 2, 256, 256, idx_dtype="int64"),
 )
-# The round barrier of plan.md exists only in single-CTA rows with more than two rounds (32-bit keys).
+# The round barrier of records/flashinfer_fast_topk_clusters/plan.md exists only in single-CTA rows with more than two rounds (32-bit keys).
 # The original's base shape: 16 rows of 16384, eight-CTA clusters (128 CTAs); and the benchmark's heaviest per-CTA
 # work: 32768 elements a CTA in two-CTA clusters (the fewest rows that give two: 128).
 _LARGE_CASES = (case("large_f32_b16_l16384_k256", "float32", 16, 16384, 256),
@@ -101,7 +101,7 @@ _FAULTS = {
     # Single-CTA rows without the round barrier: thread 0 resets the bank counter others still read (the original).
     "no_round_barrier": Fault(
         """        elif t > 1:
-            # Port: thread 0 resets the bank counter every thread read last round (plan.md).
+            # Port: thread 0 resets the bank counter every thread read last round (records/flashinfer_fast_topk_clusters/plan.md).
             txl.cuda.cta_sync()
 """,
         "",
@@ -145,7 +145,6 @@ _FAULTS = {
 
 
 _LARGE_LABELS = {c["label"] for c in _LARGE_CASES}
-_FRONTIER_LABELS = {c["label"] for c in _CHECKER_CASES + _PRESSURE_CASES}
 
 
 class FlashinferFastTopkClusters(Example):
@@ -158,7 +157,7 @@ class FlashinferFastTopkClusters(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/flashinfer_fast_topk_clusters/plan.md).
     defects = (
         Defect('nc=1 round reset of bank counter races prior reads', kind='sync', ptx='8.7.1', control='no_round_barrier', upstream='racecheck'),
     )
@@ -190,30 +189,6 @@ class FlashinferFastTopkClusters(Example):
                              else (np.arange(b, dtype=np.int32) * n))
         inputs["overflow"] = np.zeros(b * 4 * (n // nc) * nc, np.int32)
         return inputs
-
-    def gpu_inputs(self, config):
-        """The original's inputs; a frontier (checker or pressure case) runs the checker's logits (they decide each
-        CTA's candidates, spills and which threads take the shared and cluster atomics), so the GPU runs what MK
-        checked. The row lengths are the same in both by construction; the page table steers no control."""
-        import torch
-
-        data = original.prepare_data(**_config(config))
-        if config["label"] in _FRONTIER_LABELS:
-            logits = data["logits"]
-            values = self.checker_inputs(config)["logits"].astype(np.float32)
-            logits.copy_(torch.from_numpy(values).reshape(logits.shape).to(logits.dtype))
-        return data
-
-    def gpu_launch(self, config, data):
-        from mvtools import compare
-
-        out = original.alloc_outputs(data)
-        return compare.Launch(original.build_tirx_args(data, out), out, keep=(data, out))
-
-    def gpu_same(self, got, want):
-        """Output positions are atomic-compaction order: compare the selected value multisets (positions on the
-        trivial branch), as the original's own test does."""
-        original.compare_outputs(got.keep[0], got.out, want.out)
 
 
 EXAMPLE = FlashinferFastTopkClusters()

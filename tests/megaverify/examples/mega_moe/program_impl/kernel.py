@@ -442,8 +442,8 @@ def get_kernel(
     num_l2_clusters = num_l2_block_ns // 2
     num_sched_clusters = kernel_config.num_sms // 2
     num_schedule_stages = 2
-    # Every epilogue thread of both CTAs, and the MMA's task-slot return (plan.md).
-    # Every epilogue thread of both CTAs, the MMA, and CTA 1's two load warps (plan.md, "Task-slot ring").
+    # Every epilogue thread of both CTAs, and the MMA's task-slot return (records/mega_moe/plan.md).
+    # Every epilogue thread of both CTAs, the MMA, and CTA 1's two load warps (records/mega_moe/plan.md, "Task-slot ring").
     num_schedule_consumer_threads = 2 * kernel_config.num_epilogue_threads + 1
     task_info_bytes = 32
     sched_l1_waves_done = 0xFFFFFFFF
@@ -1334,7 +1334,7 @@ def get_kernel(
         )
         # The L2 SF stores address the shared plane, which lies before the routed ring, through
         # l2_sf_buffer with a negative offset. Permissions name both planes in one view from the
-        # lower plane; `l2_sf_piece` shifts an l2_sf_buffer offset into it (plan.md).
+        # lower plane; `l2_sf_piece` shifts an l2_sf_buffer offset into it (records/mega_moe/plan.md).
         l2_sf_base = (
             min(symm_buffer_layout.shared_l2_sf_offset, symm_buffer_layout.l2_sf_offset)
             if has_shared
@@ -1432,7 +1432,7 @@ def get_kernel(
         def combine_share():
             """The combine-token buffer of every rank, as the epilogue's scatter writes it: one APPEND share per
             CTA, taken before the epilogue's first scatter and published to every CTA's combine by the
-            pre-combine round (plan.md)."""
+            pre-combine round (records/mega_moe/plan.md)."""
             share = []
             for r in range(num_processes):
                 peer = txl.decl_tensor(
@@ -1463,7 +1463,7 @@ def get_kernel(
 
         def dispatch_routes():
             """Every rank's source-token table, as dispatch's slot claims write it: one APPEND share per CTA,
-            published to every CTA's pulls by the grid round after the claims (plan.md)."""
+            published to every CTA's pulls by the grid round after the claims (records/mega_moe/plan.md)."""
             share = []
             for r in range(num_processes):
                 peer = txl.decl_tensor(
@@ -1497,7 +1497,7 @@ def get_kernel(
             return (R(workspace_src_token_topk_idx[:, :, :]),)
 
         # A warpgroup's store turn: the barrier that ends one store item's reads and begins the next one's
-        # writes hands the stage and amax slots to the next item (plan.md, Launcher use).
+        # writes hands the stage and amax slots to the next item (records/mega_moe/plan.md, Launcher use).
         store_turn = mk.link(mk.contracts.NamedBarrier, count=128, rendezvous=True)
         # A store item's TMA store, completed at the wait of a later item.
         cd_stored = mk.link(mk.contracts.BulkGroup)
@@ -1513,7 +1513,7 @@ def get_kernel(
             return tuple(wg_amax_slots(wg) for wg in range(num_epilogue_wgs))
 
         def counter_words(kind=None, on=True):
-            """The ring Counters' words (plan.md, "Counter resets"): each role that gives or takes them holds an
+            """The ring Counters' words (records/mega_moe/plan.md, "Counter resets"): each role that gives or takes them holds an
             ADD share, and the cleanup round hands CTA 0 the W that its resets need."""
             kind = kind or ADD
             ring = txl.Select(on, workspace_layout.num_ring_blocks, 0)
@@ -1533,7 +1533,7 @@ def get_kernel(
                 )
             return tuple(words)
 
-        # The CD region between tasks (plan.md, "CD region between tasks"): the CTA's epilogue holds it in one
+        # The CD region between tasks (records/mega_moe/plan.md, "CD region between tasks"): the CTA's epilogue holds it in one
         # `epilogue_cd` item per task. The full epilogue barrier hands it the whole region; once the task's kind
         # is known it returns what each warpgroup's store items take this task to the Launcher, from which they
         # take it (same threads), and holds the rest until the next barrier.
@@ -1577,13 +1577,13 @@ def get_kernel(
         # This candidate retains the source's ordinary end-of-launch zero
         # stores. The default reset obligation is intentionally unresolved;
         # it is never represented as host clearing or a release reset.
-        # The full epilogue barrier: what each warp hands on at the end of a task (plan.md, Launcher use).
+        # The full epilogue barrier: what each warp hands on at the end of a task (records/mega_moe/plan.md, Launcher use).
         epilogue_joined = mk.link(
             mk.contracts.NamedBarrier, count=kernel_config.num_epilogue_threads, rendezvous=True
         )
         # The dispatch-and-epilogue barrier before combine (the source's unaligned barrier.sync): combine's
         # chunk buffer starts at shared offset 0 and covers the expert counts, the dispatch staging, the CD
-        # region and operand stages, whose last holders hand them to each combine warp here (plan.md).
+        # region and operand stages, whose last holders hand them to each combine warp here (records/mega_moe/plan.md).
         combine_reuse = mk.link(
             mk.contracts.NamedBarrier,
             count=kernel_config.num_dispatch_threads + kernel_config.num_epilogue_threads,
@@ -1591,7 +1591,7 @@ def get_kernel(
         )
         reuse_at = (dispatch_with_epilogue_sync_barrier_idx,)
         # The cleanup round's leading barrier (dispatch and load-A threads): each hands thread 0 its share of the
-        # ring Counters' words (plan.md, "Counter resets").
+        # ring Counters' words (records/mega_moe/plan.md, "Counter resets").
         cleanup_join = mk.link(
             mk.contracts.NamedBarrier,
             count=kernel_config.num_dispatch_threads + 32,
@@ -1599,7 +1599,7 @@ def get_kernel(
         )
         cleanup_at = (dispatch_with_load_a_sync_barrier_idx,)
         dispatched_l1 = mk.link(mk.contracts.Counter, workspace_l1_full_count)
-        # The source's L1- and L2-empty words; the source's increments are relaxed (plan.md, Launcher use).
+        # The source's L1- and L2-empty words; the source's increments are relaxed (records/mega_moe/plan.md, Launcher use).
         l1_freed = mk.link(mk.contracts.Counter, workspace_l1_empty_count)
         l2_freed = mk.link(mk.contracts.Counter, workspace_l2_empty_count)
 
@@ -1759,7 +1759,7 @@ def get_kernel(
         def ring_token():
             # A token's share of its ring block: APPEND of the block's rows, SF rows and top-k weights. Each
             # token writes its own row of each, which the checker compares by the actual writes; the TMA loads
-            # read the whole block, padding included, once every token's share has returned (plan.md).
+            # read the whole block, padding included, once every token's share has returned (records/mega_moe/plan.md).
             ring = pull_ring_block_idx
             return (
                 APPEND(
@@ -1807,7 +1807,7 @@ def get_kernel(
 
         def l1_block_inputs(active=True):
             # The routed L1 ring block a task reads: every token row and SF row of the block, padding
-            # included, as the TMA boxes cover them (plan.md, Launcher use).
+            # included, as the TMA boxes cover them (records/mega_moe/plan.md, Launcher use).
             ring = pool_block_idx % num_ring_blocks
             on = txl.And(block_phase == 1, active)
             return (
@@ -1900,12 +1900,12 @@ def get_kernel(
         # A combine warp's read load stage goes back to its loading Tile at the warp's __syncwarp.
         combine_stage_free = mk.link(mk.contracts.WarpSync)
         combine_stored = mk.link(mk.contracts.BulkGroup)
-        # The task-slot ring (plan.md, "Task-slot ring"): scheduler lane r publishes CTA r's slot.
+        # The task-slot ring (records/mega_moe/plan.md, "Task-slot ring"): scheduler lane r publishes CTA r's slot.
         task_published = mk.link(
             mk.contracts.Mbarrier, task_info_full_barriers, remote=txl.lane_id()
         )
         task_free = mk.link(mk.contracts.Mbarrier, task_info_empty_barriers, remote=0)
-        # Both CTAs' epilogues return TMEM to the leader's MMA, between tcgen05 fences (plan.md).
+        # Both CTAs' epilogues return TMEM to the leader's MMA, between tcgen05 fences (records/mega_moe/plan.md).
         accumulator_free = mk.link(mk.contracts.Mbarrier, tmem_empty_barriers, remote=0)
         accumulator_ready = mk.link(
             mk.contracts.Mbarrier,
@@ -1929,7 +1929,7 @@ def get_kernel(
 
         def accumulator_warp(stage, wg, warp_in_wg, first=0, count=None):
             # The union of the warp's lanes' 16x256b.x1 fragments: its 32 TMEM rows and the
-            # atoms' columns. One warp owns it; its lanes read disjoint parts (plan.md).
+            # atoms' columns. One warp owns it; its lanes read disjoint parts (records/mega_moe/plan.md).
             if count is None:
                 count = wg_block_m // atom_m
             return (
@@ -1972,7 +1972,7 @@ def get_kernel(
             # The whole stage, one contiguous piece. CU_TENSOR_MAP_DATA_TYPE_16U4_ALIGN16B writes eight
             # payload bytes per sixteen-byte unit and shared-expert FP8 all sixteen; the padding is accessed
             # by no one, so holding it costs no check, while one piece per unit and row would be ~1k pieces
-            # per handoff (plan.md).
+            # per handoff (records/mega_moe/plan.md).
             return (
                 W(
                     smem_b[stage, 0 : kernel_config.load_block_n, 0 : kernel_config.block_k],
@@ -1994,7 +1994,7 @@ def get_kernel(
             return routed
 
         # The descriptor boxes a task's load item of cluster CTA `rank` reads over all its k blocks, from the
-        # bound task arguments: the leader MMA names both CTAs' boxes when it has observed their copies (plan.md).
+        # bound task arguments: the leader MMA names both CTAs' boxes when it has observed their copies (records/mega_moe/plan.md).
         assert kernel_config.num_ctas_per_cluster == 2
 
         def activation_task_source(rank, on=True):
@@ -2033,7 +2033,7 @@ def get_kernel(
 
         def weight_maps():
             # The weights are host-written and never written by the launch: a load warp takes read shares of
-            # the whole maps once per task and keeps them, as no writer reclaims them (plan.md).
+            # the whole maps once per task and keeps them, as no writer reclaims them (records/mega_moe/plan.md).
             maps = (
                 tensor_map_l1_weights,
                 tensor_map_l1_weights_sf,
@@ -2300,7 +2300,7 @@ def get_kernel(
             lead=None,
         ):
             """One round of the grid barrier. A round that publishes runs in `tile`, the occurrence that holds
-            `give`: the barrier joins its participants' accesses before thread 0 releases them (plan.md).
+            `give`: the barrier joins its participants' accesses before thread 0 releases them (records/mega_moe/plan.md).
             Thread 0's take, and what follows it, run in the round's acquire Tile: the give and its take are
             in different occurrences. With `join` = (give, take), thread 0 hands what it took to every
             participant through the closing barrier: give(taken) in the acquire Tile, then each participant's
@@ -2537,7 +2537,7 @@ def get_kernel(
 
             def join_give(taken):
                 # Thread 0 hands what the round acquired for combine to every epilogue warp through the barrier
-                # that closes the round (plan.md, Launcher use).
+                # that closes the round (records/mega_moe/plan.md, Launcher use).
                 mk.give(epilogue_joined, 0, at=joined_at, owns=(taken,))
 
             def join_take():
@@ -2616,7 +2616,7 @@ def get_kernel(
         def consumer_get_next_task(tile_name, item):
             # `get_next_task`: wait for the published TaskInfo, copy it into
             # registers (2x LDS.128 of the alignas(16) 32-byte struct), advance.
-            # The role's task Tile holds its share of the slot (plan.md).
+            # The role's task Tile holds its share of the slot (records/mega_moe/plan.md).
             txl.assign(task_slot_stage, sched_state.stage)
             with mk.task(tile_name, item):
                 mk.take(
@@ -2652,7 +2652,7 @@ def get_kernel(
 
         def sched_wait_free():
             # The scheduler takes a stage's slots once per publication; a repeated wait on a stage it
-            # still holds (after a claim found no task) stays Scheduler code (plan.md).
+            # still holds (after a claim found no task) stays Scheduler code (records/mega_moe/plan.md).
             with txl.if_(sched_slot_held == txl.int32(0)):
                 with txl.then_():
                     with mk.task("schedule_task", sched_publish_seq):
@@ -3034,7 +3034,7 @@ def get_kernel(
 
         def epilogue_signal_routed_l1_done(task_key):
             publish_l2_columns(task_key)
-            # The source's relaxed increment releases nothing; the Counter's is a release (plan.md).
+            # The source's relaxed increment releases nothing; the Counter's is a release (records/mega_moe/plan.md).
             with mk.task(*task_key):
                 mk.give(
                     l1_freed,
@@ -3051,7 +3051,7 @@ def get_kernel(
             return rows + (rows[1],) * (num_epilogue_wgs - 1)
 
         def epilogue_wait_l2_empty():
-            # The source tests `==`; the Counter take tests `>=`, which observes the same value (plan.md).
+            # The source tests `==`; the Counter take tests `>=`, which observes the same value (records/mega_moe/plan.md).
             mk.take(
                 l2_freed,
                 pool_block_idx - num_ring_blocks,
@@ -3316,7 +3316,7 @@ def get_kernel(
                                         ),
                                         txl.then_(),
                                     ):
-                                        # The TMEM base word: written here, read by the epilogue (plan.md).
+                                        # The TMEM base word: written here, read by the epilogue (records/mega_moe/plan.md).
                                         with mk.task("prologue_handoffs", sm_idx):
                                             mk.take(launcher, 9100, owns=W(tmem_ptr_in_smem[0:1]))
                                             txl.ptx[
@@ -3342,7 +3342,7 @@ def get_kernel(
                 * kernel_config.num_tokens_per_warp,
             )
             # The counting shared atomics: one ADD share per warp for the whole loop. The counts were zeroed
-            # before the prologue's cluster barrier, which no boundary expresses (plan.md, Launcher use).
+            # before the prologue's cluster barrier, which no boundary expresses (records/mega_moe/plan.md, Launcher use).
             with mk.task("count_expert_tokens", (sm_idx, role_warp_idx)):
                 mk.take(launcher, 8000, owns=ADD(smem_expert_count[0:num_experts]))
             with txl.while_(
@@ -3530,7 +3530,7 @@ def get_kernel(
                     ),
                 )
             # Combine reuses the counts' storage after the dispatch-and-epilogue barrier, the source's unaligned
-            # barrier.sync, which no boundary expresses (plan.md, Launcher use).
+            # barrier.sync, which no boundary expresses (records/mega_moe/plan.md, Launcher use).
             with mk.task("claim_expert_slot", (sm_idx, role_warp_idx)):
                 mk.give(launcher, 8000, owns=ADD(smem_expert_count[0:num_experts]))
 
@@ -3625,7 +3625,7 @@ def get_kernel(
                 dispatch_token_iter, sm_idx * kernel_config.num_dispatch_warps + role_warp_idx
             )
             # The warp's staging buffer and the host-written inputs it reads, held for its whole loop: its
-            # own pulls and stores are Tile-internal (plan.md, Launcher use).
+            # own pulls and stores are Tile-internal (records/mega_moe/plan.md, Launcher use).
             with mk.task("dispatch_pull", (sm_idx, role_warp_idx)):
                 mk.take(launcher, 4000, owns=dispatch_warp_holdings(role_warp_idx))
                 # The warp's share of the ring Counters' words; its elected lane gives and takes them.
@@ -3820,7 +3820,7 @@ def get_kernel(
                 )
                 with mk.task("dispatch_pull", (sm_idx, role_warp_idx)):
                     # The token's ring rows: the previous wave's readers return them through the L1-empty
-                    # word; the first wave's were never written (plan.md, Launcher use).
+                    # word; the first wave's were never written (records/mega_moe/plan.md, Launcher use).
                     with txl.if_(l1_empty_count_target > 0):
                         with txl.then_():
                             mk.take(
@@ -4093,7 +4093,7 @@ def get_kernel(
                         )
                     # Every ring block's Counter words, reset once by this CTA, which holds their W from the
                     # cleanup round's acquire Tile. The source resets each used block's words from the CTA of its expert,
-                    # twice when the ring wraps (plan.md, "Counter resets").
+                    # twice when the ring wraps (records/mega_moe/plan.md, "Counter resets").
                     txl.assign(dispatch_expert_idx, role_thread_idx)
                     with txl.while_(dispatch_expert_idx < workspace_layout.num_ring_blocks):
                         with mk.task("cleanup_round_acquire", sm_idx):
@@ -4299,7 +4299,7 @@ def get_kernel(
                                 )
 
                             # Taken once; they travel to the MMA with the last k block's stage, after which the
-                            # MMA has observed every k block's copies (plan.md).
+                            # MMA has observed every k block's copies (records/mega_moe/plan.md).
                             # Ring blocks come with their publication; only shared L1 reads host tokens, from
                             # the Launcher.
                             if has_shared:
@@ -4348,7 +4348,7 @@ def get_kernel(
                                     )
                                 with txl.else_():
                                     # CTA 1's arrive (the source's .cta scope across CTAs, W-scope) carries the
-                                    # warp's reads of its slot to the MMA with the last k block (plan.md).
+                                    # warp's reads of its slot to the MMA with the last k block (records/mega_moe/plan.md).
                                     mk.give(
                                         operand_ready,
                                         pipeline_state.stage,
@@ -4524,7 +4524,7 @@ def get_kernel(
                                         )
                                 with txl.else_():
                                     # CTA 1's arrive (the source's .cta scope across CTAs, W-scope) carries the
-                                    # warp's reads of its slot to the MMA with the last k block (plan.md).
+                                    # warp's reads of its slot to the MMA with the last k block (records/mega_moe/plan.md).
                                     mk.give(
                                         operand_ready,
                                         pipeline_state.stage,
@@ -4675,7 +4675,7 @@ def get_kernel(
                                     ), txl.then_():
                                         # A chunk past the task's N is read by no MMA: the source copies it every
                                         # k block, and two copies of the same columns are not pipelined (PTX ISA
-                                        # 9.7.18.6.2), so the port copies only the chunks the MMA reads (plan.md).
+                                        # 9.7.18.6.2), so the port copies only the chunks the MMA reads (records/mega_moe/plan.md).
                                         txl.assign(
                                             desc_sf,
                                             replace_smem_desc_addr(
@@ -4775,7 +4775,7 @@ def get_kernel(
                         # The MMA returns its read of the task slot, and both CTAs' load reads it took with the
                         # last operand_ready, with one release arrive; a commit releases no thread access.
                         # Its own read and CTA 0's two loads' reads are three shares, CTA 1's loads' two.
-                        # The source has no such arrival (plan.md).
+                        # The source has no such arrival (records/mega_moe/plan.md).
                         with txl.if_(txl.cuda.elect_sync()), txl.then_():
                             mk.give(
                                 task_free,
@@ -4913,7 +4913,7 @@ def get_kernel(
                         accum_stage_idx, epilogue_wg_idx, warp_idx_in_wg
                     )
                     # Every warp reads the block's top-k weights; warp 0 also keeps its CTA's share of the
-                    # routed L1 block and the route metadata, which its elected thread hands on (plan.md).
+                    # routed L1 block and the route metadata, which its elected thread hands on (records/mega_moe/plan.md).
                     lead_warp = epilogue_warp_idx == 0
                     mk.take(
                         accumulator_ready,
@@ -4980,7 +4980,7 @@ def get_kernel(
                         # no ring handshake to wait on (impls .cuh:988-993).
                         # The warpgroup's rows of the task's output columns: the previous wave's L2 readers
                         # return them through the L2-empty word, whose launch value roots the first wave; shared
-                        # L1 writes a full-size buffer once (plan.md, Launcher use).
+                        # L1 writes a full-size buffer once (records/mega_moe/plan.md, Launcher use).
                         # The L2-empty wait is a Counter take: it runs in the `epilogue_cd` item, which holds the
                         # words' share; each warpgroup's first item takes its rows from there (same threads).
                         with mk.task("epilogue_cd", consumer_task_seq):
@@ -5007,7 +5007,7 @@ def get_kernel(
 
                         def l1_store_pieces(k, on=True):
                             """Store k's stage and output rows; empty when k < 0. The issuing lane's bulk group
-                            carries them from the store to the wait that completes it (plan.md)."""
+                            carries them from the store to the wait that completes it (records/mega_moe/plan.md)."""
                             live = (k >= 0) if not isinstance(k, int) else txl.bool(k >= 0)
                             if isinstance(on, bool):
                                 on = txl.bool(on)
@@ -5072,7 +5072,7 @@ def get_kernel(
                                     reader_region = accumulator_warp(
                                         accum_stage_idx, epilogue_wg_idx, warp_idx_in_wg
                                     )
-                                    # Orders this lane's TMEM loads before its arrival; the original has no fence (plan.md).
+                                    # Orders this lane's TMEM loads before its arrival; the original has no fence (records/mega_moe/plan.md).
                                     txl.ptx.tcgen05.fence__before_thread_sync()
                                     mk.give(
                                         accumulator_free,
@@ -5195,7 +5195,7 @@ def get_kernel(
                                         reader_region = accumulator_warp(
                                             accum_stage_idx, epilogue_wg_idx, warp_idx_in_wg
                                         )
-                                        # Orders this lane's TMEM loads before its arrival; the original has no fence (plan.md).
+                                        # Orders this lane's TMEM loads before its arrival; the original has no fence (records/mega_moe/plan.md).
                                         txl.ptx.tcgen05.fence__before_thread_sync()
                                         mk.give(
                                             accumulator_free,
@@ -5256,7 +5256,7 @@ def get_kernel(
                             store_issuer = txl.And(warp_idx_in_wg == 0, lane_idx == 0)
                             with mk.task("epilogue_store", (consumer_task_seq, s, epilogue_wg_idx)):
                                 # The wait completes store s - 2, which used this stage; the task's first two
-                                # stores take theirs from the Launcher (plan.md, Launcher use).
+                                # stores take theirs from the Launcher (records/mega_moe/plan.md, Launcher use).
                                 # Only the issuing warp has bulk groups; the others' waits complete nothing.
                                 with txl.if_(
                                     txl.And(warp_idx_in_wg == 0, s >= num_tma_store_stages)
@@ -5457,7 +5457,7 @@ def get_kernel(
                         with mk.task("epilogue_store_drain", (consumer_task_seq, epilogue_wg_idx)):
                             # The last two stores; the loop stops at the warpgroup's valid rows. Each wait
                             # completes one store's group: the source's single `wait_group 0` completes both,
-                            # and one take binds one group (plan.md).
+                            # and one take binds one group (records/mega_moe/plan.md).
                             with txl.if_(txl.And(warp_idx_in_wg == 0, l1_store_count > 0)):
                                 with txl.then_():
                                     with txl.if_(l1_store_count > 1), txl.then_():
@@ -5552,7 +5552,7 @@ def get_kernel(
                     with txl.else_():
                         # Shared L2 has no ring slot to release (impls .cuh:1194): its block returns to the
                         # Launcher, which nobody takes it from again. The source's relaxed increment releases
-                        # nothing; the Counter's is a release (plan.md, Launcher use).
+                        # nothing; the Counter's is a release (records/mega_moe/plan.md, Launcher use).
                         def free_l2_block():
                             # The block goes to the `epilogue_cd` item (same thread), which holds the words' share.
                             with mk.task(
@@ -5618,7 +5618,7 @@ def get_kernel(
                                     reader_region = accumulator_warp(
                                         accum_stage_idx, epilogue_wg_idx, warp_idx_in_wg
                                     )
-                                    # Orders this lane's TMEM loads before its arrival; the original has no fence (plan.md).
+                                    # Orders this lane's TMEM loads before its arrival; the original has no fence (records/mega_moe/plan.md).
                                     txl.ptx.tcgen05.fence__before_thread_sync()
                                     mk.give(
                                         accumulator_free,
@@ -5692,7 +5692,7 @@ def get_kernel(
                                         reader_region = accumulator_warp(
                                             accum_stage_idx, epilogue_wg_idx, warp_idx_in_wg
                                         )
-                                        # Orders this lane's TMEM loads before its arrival; the original has no fence (plan.md).
+                                        # Orders this lane's TMEM loads before its arrival; the original has no fence (records/mega_moe/plan.md).
                                         txl.ptx.tcgen05.fence__before_thread_sync()
                                         mk.give(
                                             accumulator_free,
@@ -5737,7 +5737,7 @@ def get_kernel(
                                 with mk.task(
                                     "epilogue_store", (consumer_task_seq, s, epilogue_wg_idx)
                                 ):
-                                    # The task's first store takes the stage from the Launcher (plan.md, Launcher use).
+                                    # The task's first store takes the stage from the Launcher (records/mega_moe/plan.md, Launcher use).
                                     with txl.if_(txl.And(s == 0, i == 0)), txl.then_():
                                         mk.take(
                                             launcher, 5200, owns=W(smem_cd_l2[epilogue_wg_idx, :])
@@ -5901,7 +5901,7 @@ def get_kernel(
             # The last `epilogue_cd` item keeps the CD region for combine.
             # Combine reuses the operand stages' shared memory, whose last releases to operand_free no producer
             # takes. Thread 0 of each CTA's epilogue waits for each stage's last release, at the phase the next
-            # producer round would, and returns its stage to the launcher before the grid barrier (plan.md).
+            # producer round would, and returns its stage to the launcher before the grid barrier (records/mega_moe/plan.md).
             # The MMA read the stages through the async proxy and combine writes them generically: the observed
             # completions are bridged by one proxy fence before the return.
             with txl.if_(role_thread_idx == 0), txl.then_():
@@ -5927,7 +5927,7 @@ def get_kernel(
                         )
             txl.assign(epilogue_thread_idx, role_thread_idx)
             # Each thread's TMEM loads are fenced before the barrier that orders them before the deallocation;
-            # the original has no fence here (plan.md).
+            # the original has no fence here (records/mega_moe/plan.md).
             txl.ptx.tcgen05.fence__before_thread_sync()
             epilogue_nvlink_barrier_before_combine_reduce(epilogue_thread_idx, epilogue_warp_idx)
             # The grid barrier above includes every epilogue thread in both CTAs,
@@ -6009,7 +6009,7 @@ def get_kernel(
                 with txl.unroll(0, num_chunks) as chunk:
 
                     # The chunk's loads are issued in combine_token_chunk and read, once landed, in combine_token_reduce;
-                    # a read stage goes back at the warp's __syncwarp before it is loaded again (plan.md).
+                    # a read stage goes back at the warp's __syncwarp before it is loaded again (records/mega_moe/plan.md).
                     chunk_item = (combine_token_idx, chunk, epilogue_warp_idx)
 
                     def load_stage(stage):
@@ -6257,7 +6257,7 @@ def get_kernel(
                     combine_token_idx + kernel_config.num_sms * kernel_config.num_epilogue_warps,
                 )
             # The original exits with its last output store in flight; its staging slot must stay valid until
-            # the store reads it, so the port completes it here (plan.md).
+            # the store reads it, so the port completes it here (records/mega_moe/plan.md).
             first_combine_token = sm_idx * kernel_config.num_epilogue_warps + epilogue_warp_idx
             last_combine_token = (
                 first_combine_token
@@ -6280,7 +6280,7 @@ def get_kernel(
                 completion="init",
             )
         # The L2 ring's first wave: each L2-empty word's launch value 0 roots its block, once per launch
-        # (plan.md, Launcher use).
+        # (records/mega_moe/plan.md, Launcher use).
         with txl.if_(sm_idx == 0), txl.then_():
             with txl.serial(0, num_ring_blocks) as ring:
                 mk.give(

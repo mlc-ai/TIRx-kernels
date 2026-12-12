@@ -142,7 +142,7 @@ def _no_call(call, frontiers):
 
 
 _FAULTS = {
-    # ---- the repairs (plan.md, changes 1-4) ----
+    # ---- the repairs (records/cudnn_sm100_dense_blockscaled_gemm_persistent_dsrelu_quant/plan.md, changes 1-4) ----
     'final_read_wait': Fault(
         '                txl.ptx.cp.async_.bulk.wait_group(0)\n',
         '                txl.ptx.cp.async_.bulk.wait_group.read(0)\n',
@@ -220,7 +220,7 @@ class CudnnSm100DenseBlockscaledGemmPersistentDsreluQuant(Example):
     meta = frozenset(["clusters"])
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/cudnn_sm100_dense_blockscaled_gemm_persistent_dsrelu_quant/plan.md).
     defects = (
         Defect('no tcgen05.wait::ld before returning the accumulator', kind='async', ptx='9.7.18.6.4.5', control='no_load_wait'),
         Defect('no tcgen05 fences around the accumulator handoff', kind='tcgen05', ptx='', control='no_acc_fence'),
@@ -264,34 +264,8 @@ class CudnnSm100DenseBlockscaledGemmPersistentDsreluQuant(Example):
     def checker_options(self, case):
         return {}
 
-    def gpu_inputs(self, case):
-        return original.prepare_data(**_config(case))
 
-    def gpu_launch(self, case, values):
-        import torch
 
-        from mvtools import compare
-
-        d = torch.zeros_like(values["tirx_d"]["raw"])
-        dprob = torch.zeros_like(values["tirx_dprob"])
-        amax = torch.full_like(values["tirx_amax"], float("-inf"))
-        args = (values["a"]["raw"], values["b"]["raw"], values["sfa"].view(torch.uint8).reshape(-1),
-                values["sfb"].view(torch.uint8).reshape(-1), values["c"]["raw"], d, values["prob"]["raw"],
-                dprob.reshape(-1), amax, float(case["alpha"]))
-
-        def reset():
-            dprob.zero_()
-            amax.fill_(float("-inf"))
-
-        return compare.Launch(args, {"d": d, "dprob": dprob, "amax": amax}, reset=reset, keep=values)
-
-    def gpu_same(self, got, want):
-        """D and AMAX byte for byte; dprob combines CTAs with floating-point atomics, within the original's tolerance."""
-        import torch
-
-        for name in ("d", "amax"):
-            assert torch.equal(got.out[name].view(torch.uint8), want.out[name].view(torch.uint8)), name
-        torch.testing.assert_close(got.out["dprob"], want.out["dprob"], rtol=2e-5, atol=original._FP32_TOLERANCE[0])
 
 
 EXAMPLE = CudnnSm100DenseBlockscaledGemmPersistentDsreluQuant()

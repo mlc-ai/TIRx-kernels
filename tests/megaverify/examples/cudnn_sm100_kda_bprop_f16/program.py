@@ -4,7 +4,7 @@
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
 """cuDNN SM100 KDA FP16/BF16 backward: the original's prologue and persistent main kernel, their synchronization
-declared as tasks and links (plan.md). Helpers, constants and the host code are the original's."""
+declared as tasks and links (records/cudnn_sm100_kda_bprop_f16/plan.md). Helpers, constants and the host code are the original's."""
 
 import tirx_kernels.tirx_lite as txl
 from tirx_kernels.runner import resolve_backend_config
@@ -96,7 +96,7 @@ from tirx_kernels.ported.cudnn.linear_attention.kda_bprop_f16 import (
 
 
 # The source's barrier words that carry a handoff, by byte offset, with their stages (its _PROTOCOL rows). 784 (the
-# TMEM drain) and the ticket ring (792, 856) stay raw (plan.md).
+# TMEM drain) and the ticket ring (792, 856) stay raw (records/cudnn_sm100_kda_bprop_f16/plan.md).
 _LINKED = {
     "q_ready": (0, 2), "q_done": (16, 2), "k_ready": (32, 2), "k_done": (48, 2), "gate_ready": (64, 2),
     "gate_done": (80, 2), "do_ready": (96, 2), "do_done": (112, 2), "v_ready": (128, 2), "v_done": (144, 2),
@@ -124,7 +124,7 @@ _TMEM_LINKS = {
 
 
 def _row_done(num_chunks):
-    """Whether CG1 arrives ROW_DONE after a row and the MMA warp waits it: only after a row with chunks (plan.md,
+    """Whether CG1 arrives ROW_DONE after a row and the MMA warp waits it: only after a row with chunks (records/cudnn_sm100_kda_bprop_f16/plan.md,
     change 11)."""
     return num_chunks > 0
 
@@ -551,7 +551,7 @@ def _make_main(
                                 _barrier_ptr(arena, done_off, stage), txl.uint32(done_count)
                             )
 
-        # ---- links (plan.md): each on the source's barrier word, as the source waits ------------------------
+        # ---- links (records/cudnn_sm100_kda_bprop_f16/plan.md): each on the source's barrier word, as the source waits ------------------------
         bars, tmem_mailbox = _shared_views(pool.pool)
         links = {name: mk.link(mk.contracts.Mbarrier, bars[name], wait_hint=_TRY_WAIT_TICKS) for name in _LINKED}
         launcher = mk.link()
@@ -885,7 +885,7 @@ def _make_main(
                     task = mk.task("super_mma", (tile, item[5] - 1 - reverse_index))
                     task.__enter__()
                     later = serial > 0
-                    # The previous chunk's U and DY read shares, kept to this chunk's TINV_READY (plan.md).
+                    # The previous chunk's U and DY read shares, kept to this chunk's TINV_READY (records/cudnn_sm100_kda_bprop_f16/plan.md).
                     mk.take(launcher, tile, owns=sm(*U_S, R, when=later) + sm(*DY_S, R, when=later))
                     mk.take(links["tinv_done"], inter_stage, at=(inter_stage, (serial // 2 + 1) & 1),
                             owns=sm(*tinv_s(inter_stage)))
@@ -1019,7 +1019,7 @@ def _make_main(
                     with txl.if_(serial == 0), txl.then_():
                         mk.take(launcher, tile, owns=sm(*BETA_M_S))
                     # U was released on U_SMEM_READY, before DY_SMEM_READY: a wait of that phase, complete already
-                    # (plan.md, change 12).
+                    # (records/cudnn_sm100_kda_bprop_f16/plan.md, change 12).
                     mk.take(links["u_smem_ready"], 0, at=(0, dy_smem_consumer.phase), owns=sm(*U_S, R))
                     txl.ptx.tcgen05.fence__after_thread_sync()
                     mk.take(links["dy_smem_ready"], 0, at=(0, dy_smem_consumer.phase),
@@ -1121,7 +1121,7 @@ def _make_main(
                         tile,
                         arena.ptr_to([_SMEM_SCHED + txl.cast(sched_consumer.stage, "int32") * 4]),
                     )
-                    # Every lane read the ticket: joined before the elected lane releases the slot (plan.md, change 7).
+                    # Every lane read the ticket: joined before the elected lane releases the slot (records/cudnn_sm100_kda_bprop_f16/plan.md, change 7).
                     txl.cuda.warp_sync()
                     with txl.if_(_elected()), txl.then_():
                         _arrive_barrier(arena, 856, sched_consumer.stage)
@@ -1310,7 +1310,7 @@ def _make_main(
                     with txl.if_(has_dstate), txl.then_():
                         # The block-diagonal MMAs wrote DSTATE in N=16 slices; this N=128 MMA accumulates into it, a
                         # different shape and accumulator: not a pipelined pair (PTX 9.7.18.6.2). This warp waits
-                        # the DU_READY commit that tracks them (plan.md, change 13), in a Task of its own (a give and
+                        # the DU_READY commit that tracks them (records/cudnn_sm100_kda_bprop_f16/plan.md, change 13), in a Task of its own (a give and
                         # its take belong to different Tiles), and returns DSTATE to the launch for the MMA below.
                         with mk.task("mma_diagonal_wait", (tile, chunk)):
                             mk.take(links["du_ready"], 0, at=(0, serial & 1), owns=tm(*DSTATE))
@@ -1524,11 +1524,11 @@ def _make_main(
                     mk.give(launcher, tile, owns=tm(*SKD) + tm(*U_T) + tm(*DU_T))
                     task.__exit__(None, None, None)
 
-                # CG1 returns DSTATE after the row (plan.md, change 11: only after a row with chunks).
+                # CG1 returns DSTATE after the row (records/cudnn_sm100_kda_bprop_f16/plan.md, change 11: only after a row with chunks).
                 with txl.if_(_row_done(num_chunks)), txl.then_():
                   with mk.task("mma", (tile, wstart)):
                     # This warp's next DSTATE access follows the next chunk's STATE_INPUT_READY take and its fence
-                    # (plan.md, change 1).
+                    # (records/cudnn_sm100_kda_bprop_f16/plan.md, change 1).
                     mk.take(links["row_done"], 0, at=(0, dstate0_consumer.phase),
                             owns=() if use_dstate_in else tm(*DSTATE))
                     dstate0_consumer.advance()
@@ -1541,7 +1541,7 @@ def _make_main(
                         tile,
                         arena.ptr_to([_SMEM_SCHED + txl.cast(sched_consumer.stage, "int32") * 4]),
                     )
-                    # Every lane read the ticket: joined before the elected lane releases the slot (plan.md, change 7).
+                    # Every lane read the ticket: joined before the elected lane releases the slot (records/cudnn_sm100_kda_bprop_f16/plan.md, change 7).
                     txl.cuda.warp_sync()
                     with txl.if_(_elected()), txl.then_():
                         _arrive_barrier(arena, 856, sched_consumer.stage)
@@ -1686,12 +1686,12 @@ def _make_main(
                     later = serial > 0
                     task = mk.task("a_tiles", (tile, chunk))
                     task.__enter__()
-                    # The previous chunk's U read share, kept to this chunk's A_READY (plan.md).
+                    # The previous chunk's U read share, kept to this chunk's A_READY (records/cudnn_sm100_kda_bprop_f16/plan.md).
                     mk.take(launcher, tile, owns=sm(*U_S, R, when=later))
                     mk.take(links["a_done"], inter_stage, at=(inter_stage, (serial // 2 + 1) & 1),
                             owns=sm(*a_s(inter_stage)))
                     # K_INV was released on DECAY_READY, before RESTORE_READY: a wait of that phase, complete already
-                    # (plan.md, change 12).
+                    # (records/cudnn_sm100_kda_bprop_f16/plan.md, change 12).
                     mk.take(links["decay_ready"], decay_stage, at=(decay_stage, (serial // 2) & 1),
                             owns=sm(*k_inv_s(decay_stage), R))
                     mk.take(links["restore_ready"], decay_stage, at=(decay_stage, (serial // 2) & 1),
@@ -1832,7 +1832,7 @@ def _make_main(
                         tile,
                         arena.ptr_to([_SMEM_SCHED + txl.cast(sched_consumer.stage, "int32") * 4]),
                     )
-                    # Every lane read the ticket: joined before the elected lane releases the slot (plan.md, change 7).
+                    # Every lane read the ticket: joined before the elected lane releases the slot (records/cudnn_sm100_kda_bprop_f16/plan.md, change 7).
                     txl.cuda.warp_sync()
                     with txl.if_(_elected()), txl.then_():
                         _arrive_barrier(arena, 856, sched_consumer.stage)
@@ -2085,7 +2085,7 @@ def _make_main(
                         txl.cast(k_tmem, "uint32"), *[k_words[i] for i in range(8)]
                     )
                     txl.ptx.tcgen05.wait__st.sync.aligned()
-                    # The stores completed; fenced before the release (plan.md, change 2).
+                    # The stores completed; fenced before the release (records/cudnn_sm100_kda_bprop_f16/plan.md, change 2).
                     txl.ptx.tcgen05.fence__before_thread_sync()
                     mk.give(links["qk_ready"], qk_stage, at=(qk_stage,),
                             owns=tm(*q_raw_t(qk_stage), lanes=quadrant) + tm(*k_raw_t(qk_stage), lanes=quadrant))
@@ -2364,12 +2364,12 @@ def _make_main(
                                     state_words[3],
                                 )
                         txl.ptx.tcgen05.wait__st.sync.aligned()
-                        # The checkpoint was read through the generic proxy; the TMA rewrites it (plan.md, change 14).
+                        # The checkpoint was read through the generic proxy; the TMA rewrites it (records/cudnn_sm100_kda_bprop_f16/plan.md, change 14).
                         txl.ptx.fence.proxy.async_.shared__cta()
                         mk.give(links["state_cg0_done"], state_consumer.stage, at=(state_consumer.stage,),
                                 owns=sm(*STATE_S, R))
                         state_consumer.advance()
-                    # The stores completed; fenced before the release (plan.md, change 2).
+                    # The stores completed; fenced before the release (records/cudnn_sm100_kda_bprop_f16/plan.md, change 2).
                     txl.ptx.tcgen05.fence__before_thread_sync()
                     mk.give(links["state_input_ready"], input_stage, at=(input_stage,),
                             owns=tm(*sti(input_stage), lanes=quadrant))
@@ -2382,7 +2382,7 @@ def _make_main(
                         tile,
                         arena.ptr_to([_SMEM_SCHED + txl.cast(sched_consumer.stage, "int32") * 4]),
                     )
-                    # Every lane read the ticket: joined before the elected lane releases the slot (plan.md, change 7).
+                    # Every lane read the ticket: joined before the elected lane releases the slot (records/cudnn_sm100_kda_bprop_f16/plan.md, change 7).
                     txl.cuda.warp_sync()
                     with txl.if_(_elected()), txl.then_():
                         _arrive_barrier(arena, 856, sched_consumer.stage)
@@ -2533,7 +2533,7 @@ def _make_main(
                                 part_a, part_b = _fadd2(pa0, pb0, pa1, pb1)
                                 txl.assign(dgate_last, dgate_last + part_a + part_b)
                         mk.give(links["dstate_smem_cg2_done"], 0, at=(0,), owns=sm(*DSTATE_S, R))
-                    # The loads completed; fenced before the release (plan.md, change 2).
+                    # The loads completed; fenced before the release (records/cudnn_sm100_kda_bprop_f16/plan.md, change 2).
                     txl.ptx.tcgen05.fence__before_thread_sync()
                     mk.give(links["state_input_cg2_done"], input_stage, at=(input_stage,),
                             owns=tq(*sti(input_stage), R))
@@ -2646,7 +2646,7 @@ def _make_main(
                     with txl.unroll(16) as token:
                         txl.assign(dgate_values[token], -gate_decay[token] * decay[token])
                         txl.assign(dk_values[token], dk_values[token] + dgate_values[token])
-                    # The loads completed; fenced before the release (plan.md, change 2).
+                    # The loads completed; fenced before the release (records/cudnn_sm100_kda_bprop_f16/plan.md, change 2).
                     txl.ptx.tcgen05.fence__before_thread_sync()
                     mk.give(links["dqk_done"], 0, at=(0,), owns=tq(*DQ_T, R) + tq(*DKD, R) + tq(*DKI, R) + tq(*DKR, R))
 
@@ -2831,7 +2831,7 @@ def _make_main(
                             txl.ptx.bar.sync(txl.uint32(2), txl.uint32(128))
 
                     txl.ptx.tcgen05.wait__ld.sync.aligned()
-                    # The loads completed; fenced before the release (plan.md, change 2).
+                    # The loads completed; fenced before the release (records/cudnn_sm100_kda_bprop_f16/plan.md, change 2).
                     txl.ptx.tcgen05.fence__before_thread_sync()
                     mk.give(links["qk_done"], qk_stage, at=(qk_stage,),
                             owns=tq(*q_raw_t(qk_stage), R) + tq(*k_raw_t(qk_stage), R)
@@ -2878,7 +2878,7 @@ def _make_main(
                         tile,
                         arena.ptr_to([_SMEM_SCHED + txl.cast(sched_consumer.stage, "int32") * 4]),
                     )
-                    # Every lane read the ticket: joined before the elected lane releases the slot (plan.md, change 7).
+                    # Every lane read the ticket: joined before the elected lane releases the slot (records/cudnn_sm100_kda_bprop_f16/plan.md, change 7).
                     txl.cuda.warp_sync()
                     with txl.if_(_elected()), txl.then_():
                         _arrive_barrier(arena, 856, sched_consumer.stage)
@@ -2949,7 +2949,7 @@ def _make_main(
                 if use_dstate_in:
                     with txl.if_(num_chunks > 0), txl.then_():
                       with mk.task("seed_dstate", tile):
-                        # DSTATE and DSTATE_INPUT, this warp's between its rows (plan.md).
+                        # DSTATE and DSTATE_INPUT, this warp's between its rows (records/cudnn_sm100_kda_bprop_f16/plan.md).
                         mk.take(launcher, tile, owns=tq(*DSTATE) + tq(*DSI))
                         mk.take(launcher, tile, owns=R(d_final_state[state_block : state_block + 16384]))
                         dsmem_back()
@@ -2994,7 +2994,7 @@ def _make_main(
                                 *[seed_pack[i] for i in range(8)],
                             )
                         txl.ptx.tcgen05.wait__st.sync.aligned()
-                        # The stores completed; fenced before the release (plan.md, change 3).
+                        # The stores completed; fenced before the release (records/cudnn_sm100_kda_bprop_f16/plan.md, change 3).
                         txl.ptx.tcgen05.fence__before_thread_sync()
                         # The MMA warp reads DSTATE_INPUT while this warp reads it back: one read share each.
                         mk.give(launcher, tile, owns=tq(*DSI))
@@ -3178,7 +3178,7 @@ def _make_main(
                         *[y_pack1[i] for i in range(4)],
                     )
                     txl.ptx.tcgen05.wait__st.sync.aligned()
-                    # The state-K loads and the Y stores completed; fenced before the release (plan.md, change 3).
+                    # The state-K loads and the Y stores completed; fenced before the release (records/cudnn_sm100_kda_bprop_f16/plan.md, change 3).
                     txl.ptx.tcgen05.fence__before_thread_sync()
                     mk.give(links["y_ready"], 0, at=(0,), owns=tq(*YN) + tq(*SKD, R, when=state_chunk))
 
@@ -3274,7 +3274,7 @@ def _make_main(
                         *[u_pack1[i] for i in range(4)],
                     )
                     txl.ptx.fence.proxy.async_.shared__cta()
-                    # The U loads completed; fenced before the release (plan.md, change 3).
+                    # The U loads completed; fenced before the release (records/cudnn_sm100_kda_bprop_f16/plan.md, change 3).
                     txl.ptx.tcgen05.fence__before_thread_sync()
                     mk.give(links["u_smem_ready"], 0, at=(0,), owns=sm(*U_S) + tq(*U_T, R) + sm(*do_s(raw_stage), R))
 
@@ -3567,7 +3567,7 @@ def _make_main(
                     mk.give(launcher, tile, owns=sm(*U_S, R) + sm(*BETA_M_S, R) + sm(*RED0_S))
                     task.__exit__(None, None, None)
 
-                # The row's end: d_initial_state, and DSTATE back to the MMA warp (plan.md, change 11: only after a
+                # The row's end: d_initial_state, and DSTATE back to the MMA warp (records/cudnn_sm100_kda_bprop_f16/plan.md, change 11: only after a
                 # row with chunks).
                 with txl.if_(_row_done(num_chunks)), txl.then_():
                   with mk.task("finish_row", tile):
@@ -3596,7 +3596,7 @@ def _make_main(
                                         ),
                                         dstate_values[key_offset],
                                     )
-                            # The loads completed; fenced before the release (plan.md, change 3).
+                            # The loads completed; fenced before the release (records/cudnn_sm100_kda_bprop_f16/plan.md, change 3).
                             txl.ptx.tcgen05.fence__before_thread_sync()
                     mk.give(links["row_done"], 0, at=(0,), owns=() if use_dstate_in else tq(*DSTATE))
                     if use_dstate_in:
@@ -3622,7 +3622,7 @@ def _make_main(
                         tile,
                         arena.ptr_to([_SMEM_SCHED + txl.cast(sched_consumer.stage, "int32") * 4]),
                     )
-                    # Every lane read the ticket: joined before the elected lane releases the slot (plan.md, change 7).
+                    # Every lane read the ticket: joined before the elected lane releases the slot (records/cudnn_sm100_kda_bprop_f16/plan.md, change 7).
                     txl.cuda.warp_sync()
                     with txl.if_(_elected()), txl.then_():
                         _arrive_barrier(arena, 856, sched_consumer.stage)

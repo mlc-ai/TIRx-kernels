@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""FlashInfer selective-state-update STP horizontal kernel decomposed into Tasks; see plan.md."""
+"""FlashInfer selective-state-update STP horizontal kernel decomposed into Tasks; see records/flashinfer_mamba_ssu_stp_horizontal/plan.md."""
 
 import contextlib
 from typing import Any
@@ -102,7 +102,7 @@ def get_kernel(*, backend_config=None, **kwargs: Any):
         empty = txl.MBarrier(smem, spec["NUM_STAGES"])
         full = txl.MBarrier(smem, spec["NUM_STAGES"])
         consumers_ready = txl.MBarrier(smem, 1)
-        # Port (plan.md): each ring barrier counts only its givers (the source also counted its own waiter's arrival).
+        # Port (records/flashinfer_mamba_ssu_stp_horizontal/plan.md): each ring barrier counts only its givers (the source also counted its own waiter's arrival).
         empty.init(spec["CONSUMER_WARPS"] * 32)
         full.init(1)
         consumers_ready.init(spec["CONSUMER_WARPS"] * 32)

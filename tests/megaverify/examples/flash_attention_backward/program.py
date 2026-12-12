@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: Apache-2.0 AND BSD-3-Clause
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""SM100 two-CTA FlashAttention backward (preprocess, core, output cast) decomposed into tasks; see plan.md."""
+"""SM100 two-CTA FlashAttention backward (preprocess, core, output cast) decomposed into tasks; see records/flash_attention_backward/plan.md."""
 
 import math
 
@@ -585,7 +585,7 @@ def build_kernel(
 
         # ---------------- the task ------------------------------------------
         # One task per CTA, all 16 warps, on the cluster's KV tile; every handoff between the pair's CTAs is a link
-        # on the source's barrier, the CTA-local synchronization stays the source's (plan.md).
+        # on the source's barrier, the CTA-local synchronization stays the source's (records/flash_attention_backward/plan.md).
         launcher = mk.link()
         pair = (0, CTA_GROUP)
         mine = (id_in_pair, id_in_pair + 1)
@@ -616,7 +616,7 @@ def build_kernel(
         dq_full = mk.link(mk.contracts.Mbarrier, mma2wg0_dq, **commit)
         dv_full = mk.link(mk.contracts.Mbarrier, dv_done, **commit)
         dk_full = mk.link(mk.contracts.Mbarrier, dk_done, **commit)
-        # Both CTAs' warps arrive on the leader's barrier: Tensor Memory only (plan.md, change 2).
+        # Both CTAs' warps arrive on the leader's barrier: Tensor Memory only (records/flash_attention_backward/plan.md, change 2).
         tmem_handoff = dict(remote=0)
         p_full = mk.link(mk.contracts.Mbarrier, strip_ready, **tmem_handoff)
         ds_tmem_full = mk.link(mk.contracts.Mbarrier, wg02mma_tmem, **tmem_handoff)
@@ -763,7 +763,7 @@ def build_kernel(
                         txl.uint32(LSE_BYTES),
                         tma_lse.ptr_to([0]),
                     )
-                    # Port: the source arms the barrier before the copy, the give after it (plan.md).
+                    # Port: the source arms the barrier before the copy, the give after it (records/flash_attention_backward/plan.md).
                     mk.give(lse_full, 0, at=(0,), owns=W(sLSE), completion="target", tx=LSE_BYTES)
                 lse_cons_ph.advance()
 
@@ -794,7 +794,7 @@ def build_kernel(
                         txl.uint32(DPSUM_BYTES),
                         tma_dpsum.ptr_to([0]),
                     )
-                    # Port: the source arms the barrier before the copy, the give after it (plan.md).
+                    # Port: the source arms the barrier before the copy, the give after it (records/flash_attention_backward/plan.md).
                     mk.give(dpsum_full, 0, at=(0,), owns=W(sDPsum), completion="target", tx=DPSUM_BYTES)
                 dpsum_cons_ph.advance()
 
@@ -1173,9 +1173,9 @@ def build_kernel(
                 # dS commit: publish the previous tile's dQ-safe token as soon as
                 # this warp drained the next tile's S load, before any P math.
                 txl.ptx.tcgen05.wait__ld.sync.aligned()
-                # Port: the S loads before the arrivals and the barrier that release S (plan.md).
+                # Port: the S loads before the arrivals and the barrier that release S (records/flash_attention_backward/plan.md).
                 txl.ptx.tcgen05.fence__before_thread_sync()
-                # Port: every lane's S loads before lane 0's arrive (plan.md).
+                # Port: every lane's S loads before lane 0's arrive (records/flash_attention_backward/plan.md).
                 txl.cuda.warp_sync()
                 with txl.if_((i_m_inner > 0) & (lane_id == 0)), txl.then_():
                     # The upper half of S (the second warpgroup's strip): the dQ alias.
@@ -1232,7 +1232,7 @@ def build_kernel(
                     # compute warps before the first store.
                     if stage == 0:
                         txl.ptx.bar.sync(txl.uint32(8), 256)
-                        # Port: the other warpgroup's S loads before the P stores over them (plan.md).
+                        # Port: the other warpgroup's S loads before the P stores over them (records/flash_attention_backward/plan.md).
                         txl.ptx.tcgen05.fence__after_thread_sync()
 
                     tmem_store(
@@ -1241,7 +1241,7 @@ def build_kernel(
                     )
                 lse_ph.advance()
                 txl.ptx.tcgen05.wait__st.sync.aligned()
-                # Port: the P stores before the barrier and strip_ready (plan.md).
+                # Port: the P stores before the barrier and strip_ready (records/flash_attention_backward/plan.md).
                 txl.ptx.tcgen05.fence__before_thread_sync()
                 txl.ptx.fence.proxy.async_.shared__cta()
                 txl.ptx.bar.sync(txl.uint32(8), 256)
@@ -1289,7 +1289,7 @@ def build_kernel(
 
                 dpsum_ph.advance()
                 txl.ptx.tcgen05.wait__ld.sync.aligned()
-                # Port: the dP loads before the barrier that releases them (plan.md).
+                # Port: the dP loads before the barrier that releases them (records/flash_attention_backward/plan.md).
                 txl.ptx.tcgen05.fence__before_thread_sync()
 
                 dS_full_f16 = txl.alloc_local([STRIP_SIZE], "float16")
@@ -1299,16 +1299,16 @@ def build_kernel(
                     )
 
                 txl.ptx.bar.sync(txl.uint32(8), 256)
-                # Port: the other warpgroup's dP loads before the dS stores over them (plan.md).
+                # Port: the other warpgroup's dP loads before the dS stores over them (records/flash_attention_backward/plan.md).
                 txl.ptx.tcgen05.fence__after_thread_sync()
                 tmem_store(
                     32, dS_full_f16.view("uint32"), 0, TMEM_OFF_A, 0,
                     (TMEM_OFF_DP * 2 + strip_off) // 2,
                 )
                 txl.ptx.tcgen05.wait__st.sync.aligned()
-                # Port: the dS stores before wg02mma_tmem (plan.md).
+                # Port: the dS stores before wg02mma_tmem (records/flash_attention_backward/plan.md).
                 txl.ptx.tcgen05.fence__before_thread_sync()
-                # Port: every lane's dS stores before the elected lane's arrive (plan.md).
+                # Port: every lane's dS stores before the elected lane's arrive (records/flash_attention_backward/plan.md).
                 txl.cuda.warp_sync()
 
                 # The dK MMA only consumes dS from TMEM: release that dependency
@@ -1433,7 +1433,7 @@ def build_kernel(
             # reused.
             with txl.if_((warp_id == 0) & (lane_id == 0)), txl.then_():
                 txl.ptx.cp.async_.bulk.commit_group()
-            # Port: the accumulator loads before the deallocation's barrier (plan.md).
+            # Port: the accumulator loads before the deallocation's barrier (records/flash_attention_backward/plan.md).
             txl.ptx.tcgen05.fence__before_thread_sync()
             compute_task.__exit__(None, None, None)
             txl.ptx.bar.arrive(txl.uint32(5), 416)
@@ -1466,7 +1466,7 @@ def build_kernel(
 
                 # Drain dQ before releasing the shared dP/dQ region.
                 txl.ptx.tcgen05.wait__ld.sync.aligned()
-                # Port: the dQ loads before dq_tmem_free (plan.md).
+                # Port: the dQ loads before dq_tmem_free (records/flash_attention_backward/plan.md).
                 txl.ptx.tcgen05.fence__before_thread_sync()
                 txl.cuda.warp_sync()
                 with txl.if_(elected()), txl.then_():

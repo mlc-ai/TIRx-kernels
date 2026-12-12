@@ -24,7 +24,7 @@ _OFFLINE_BACKEND = {"cuda": {"arch": "sm_100a"}}
 _META = frozenset({"kernel", "sms", "q_scale", "upstream_not_run"})
 
 
-# Upstream verdicts (plan.md, known gaps). On a CTA with several requests Synccheck (both programs) and Racecheck
+# Upstream verdicts (records/flashmla_sparse_decode_head64/plan.md, known gaps). On a CTA with several requests Synccheck (both programs) and Racecheck
 # on the marker-erased program stop in a deadlock: their count of the divergent request barrier; Racecheck on the
 # original reports the epilogue's missing proxy fence.
 _SEVERAL_REQUESTS = {"racecheck": "error", "synccheck": "error", "racecheck-port": "error", "synccheck-port": "error"}
@@ -145,24 +145,6 @@ def _prepare(config, device):
     if config.get("q_scale"):
         data["q"].mul_(config["q_scale"])
     return data
-
-
-def _moved(data, device):
-    """``data`` with its tensors (but the host-side ``*_cpu`` ones) copied to ``device``: each storage once, every
-    view at its own offset and strides (the padded Q, indices and output rows, the KV pages)."""
-    import torch
-
-    storages = {}
-
-    def move(tensor):
-        storage = tensor.untyped_storage()
-        if storage.data_ptr() not in storages:
-            storages[storage.data_ptr()] = torch.tensor([], dtype=torch.uint8).set_(storage).to(device)
-        return torch.tensor([], dtype=tensor.dtype, device=device).set_(
-            storages[storage.data_ptr()].untyped_storage(), tensor.storage_offset(), tensor.shape, tensor.stride())
-
-    return {key: move(value) if isinstance(value, torch.Tensor) and not key.endswith("_cpu") else value
-            for key, value in data.items()}
 
 
 # ---- checker inputs: the original's launch arguments (_tirx_main_args / _tirx_combine_args) as NumPy arrays ------
@@ -310,10 +292,10 @@ def _kernel_pair(module, config, sms):
 
 _E = "error"
 _FAULTS = {
-    # --- the original's code at the repaired sites (plan.md, differences) ---
+    # --- the original's code at the repaired sites (records/flashmla_sparse_decode_head64/plan.md, differences) ---
     # WG0's last Tensor Memory loads not fenced before the request barrier that precedes the deallocation.
     "no_last_load_fence": warned(Fault(
-        """                        # Port: the last Tensor Memory loads before the barrier that orders the deallocation (plan.md).
+        """                        # Port: the last Tensor Memory loads before the barrier that orders the deallocation (records/flashmla_sparse_decode_head64/plan.md).
                         txl.ptx.tcgen05.fence__before_thread_sync()
 """, "", {"v32_persistent_b3_t192": _E}), 'W-tcgen'),
     # The MMA warp's Q TMA overwrites K stage 0 with no completion of the last PV observed by its own task.
@@ -381,7 +363,7 @@ class FlashmlaSparseDecodeHead64(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/flashmla_sparse_decode_head64/plan.md).
     defects = (
         Defect("TMEM dealloc without fencing the other warps' last tcgen05.ld", kind="tcgen05", ptx="9.7.17",
                control="no_last_load_fence"),
@@ -402,32 +384,6 @@ class FlashmlaSparseDecodeHead64(Example):
 
         # A timed case runs at the original's own entry: this device's SM count (the compile profile's).
         return config.get("sms") or hardware_num_sms()
-
-    def gpu_kernels(self, case):
-        sms = self._sms(case)
-        return tuple(tuple(f.with_attr("global_symbol", name) for f, name in zip(
-            _kernel_pair(module, case, sms), (original.KERNEL_META["name"], "sparse_flashmla_decode_head64_combine")))
-            for module in (self.program, self.original))
-
-    def gpu_inputs(self, config):
-        """A frontier (checker or pressure case) runs the checker's data: the CPU draws (the top-k lengths, hence the
-        host schedule, the indices, Q and KV differ from the CUDA generator's), copied to the GPU."""
-        if config["label"] in {c["label"] for c in self.CHECKER_CASES + self.PRESSURE_CASES}:
-            return _moved(_prepare(config, "cpu"), "cuda")
-        return _prepare(config, "cuda")
-
-    def gpu_launch(self, config, data):
-        import torch
-
-        from mvtools import compare
-
-        own = {key: value for key, value in data.items() if key != "_main_tensor_maps"}
-        for name in ("out", "lse", "lse_accum", "o_accum"):
-            own[name] = torch.full_like(data[name], float("nan"))
-        if own["config"].h_q != original.B_H:
-            raise ValueError("the GPU cases launch one head64 slice")
-        args = (original._tirx_main_args(own, 0), original._tirx_combine_args(own))
-        return compare.Launch(args, {name: own[name] for name in ("out", "lse", "lse_accum", "o_accum")}, keep=own)
 
 
 EXAMPLE = FlashmlaSparseDecodeHead64()

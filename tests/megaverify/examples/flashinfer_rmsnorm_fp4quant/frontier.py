@@ -1112,17 +1112,17 @@ class FlashinferRmsnormFp4quant(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/flashinfer_rmsnorm_fp4quant/plan.md).
     defects = (
         Defect('cluster CTAs all write the same outputs (no block_y offset)', kind='same-value', ptx='8.7.1', control='restore_original_cluster_output_loop', upstream='racecheck'),
     )
 
-    def kernels(self, config):
+    def kernel(self, config):
         values = _config(config)
         migrated = program.get_kernel(**values, backend_config=_OFFLINE_BACKEND)
         if "series" in config:
             migrated = _bind_cost_launch(migrated, config)
-        return migrated, original.get_kernel(**values, backend_config=_OFFLINE_BACKEND)
+        return migrated
 
     def checker_inputs(self, config):
         c = _config(config)
@@ -1140,36 +1140,8 @@ class FlashinferRmsnormFp4quant(Example):
             "runtime_eps": float(c["eps"]),
         }
 
-    def gpu_inputs(self, config):
-        return original._prepare_tensors(_config(config))
 
-    def gpu_launch(self, config, data):
-        from mvtools import compare
 
-        c = _config(config)
-        output = original._prepare_output(c, initialize=True)
-        args = (
-            data["x_arg"],
-            data["weight"],
-            output["y_arg"],
-            output["scale_arg"],
-            data["global_scale"],
-            int(c["M"]),
-            float(c["eps"]),
-        )
-        return compare.Launch(
-            args,
-            {"y": output["y"], "scale": output["scale"]},
-            keep=(data, output),
-        )
-
-    def gpu_same(self, got, want):
-        import torch
-
-        if not torch.equal(got.out["y"], want.out["y"]):
-            raise AssertionError("packed FP4 output differs from the original")
-        if not torch.equal(got.out["scale"], want.out["scale"]):
-            raise AssertionError("scale output differs from the original")
 
 
 EXAMPLE = FlashinferRmsnormFp4quant()

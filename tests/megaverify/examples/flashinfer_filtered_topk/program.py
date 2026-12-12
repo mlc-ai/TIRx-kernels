@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""FlashInfer filtered top-k (unified kernel and finalizer) decomposed into Tasks; see plan.md."""
+"""FlashInfer filtered top-k (unified kernel and finalizer) decomposed into Tasks; see records/flashinfer_filtered_topk/plan.md."""
 
 from contextlib import nullcontext
 

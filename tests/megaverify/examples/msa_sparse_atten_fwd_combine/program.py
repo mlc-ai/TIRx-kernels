@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0 AND MIT
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""MSA sparse-attention forward combine decomposed into Tasks; see plan.md."""
+"""MSA sparse-attention forward combine decomposed into Tasks; see records/msa_sparse_atten_fwd_combine/plan.md."""
 
 import tirx_kernels.tirx_lite as txl
 

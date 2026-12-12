@@ -3049,7 +3049,7 @@ def _make_kernel(
                             )
                             mk.give(launcher, ordinal(work), owns=ADD(amax[0:1]))
                     txl.ptx.tcgen05.wait__ld.sync.aligned()
-                    # Each lane fences its own TMEM loads before the elected lane returns the accumulator (plan.md).
+                    # Each lane fences its own TMEM loads before the elected lane returns the accumulator (records/cudnn_sm100_dense_blockscaled_gemm_persistent_srelu_quant/plan.md).
                     txl.ptx.tcgen05.fence__before_thread_sync()
                     txl.ptx.bar.sync(txl.uint32(1), txl.uint32(128))
                     with txl.if_(_elected()):
@@ -3070,7 +3070,7 @@ def _make_kernel(
                     ]()
             with mk.task("srelu_output", 0):
                 # Only a full wait completes the output writes, and it precedes the closing barrier so every
-                # epilogue thread observes it (plan.md: the original's trailing .read waits do neither).
+                # epilogue thread observes it (records/cudnn_sm100_dense_blockscaled_gemm_persistent_srelu_quant/plan.md: the original's trailing .read waits do neither).
                 txl.ptx.cp.async_.bulk.wait_group(0)
                 txl.ptx.bar.sync(txl.uint32(1), txl.uint32(128))
                 with txl.if_(cluster_work_id < cluster_work), txl.then_():

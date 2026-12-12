@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0 AND MIT
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""FlashMLA sparse decode head64 (main + split combine) decomposed into tasks; see plan.md."""
+"""FlashMLA sparse decode head64 (main + split combine) decomposed into tasks; see records/flashmla_sparse_decode_head64/plan.md."""
 
 from typing import Any
 from unittest import SkipTest
@@ -228,7 +228,7 @@ def make_main_kernel(model_type, presence, use_pdl=False, *, backend_config=None
         bar_qk_done = txl.TCGen05Bar(pool, NUM_BUFS)
         bar_so_ready = txl.MBarrier(pool, NUM_BUFS)
         bar_sv_done = txl.TCGen05Bar(pool, NUM_BUFS)
-        # One byte view of the K, raw, Q, output staging and S/P arenas, for the permissions (plan.md).
+        # One byte view of the K, raw, Q, output staging and S/P arenas, for the permissions (records/flashmla_sparse_decode_head64/plan.md).
         mk_pool_end = pool.offset
         pool.move_base_to(u_base)
         phys = pool.alloc((sp_union_end - u_base,), "uint8")
@@ -249,7 +249,7 @@ def make_main_kernel(model_type, presence, use_pdl=False, *, backend_config=None
         so_ready_l = mk.link(mk.contracts.Mbarrier, bar_so_ready)
         sv_done_l = mk.link(mk.contracts.Mbarrier, bar_sv_done)
 
-        # Byte offsets in `phys` (plan.md, shared memory table).
+        # Byte offsets in `phys` (records/flashmla_sparse_decode_head64/plan.md, shared memory table).
         k_stage_bytes = (k_union_end - u_base) // NUM_BUFS
         k_nope_bytes = B_TOPK * d_nope * BF16_BYTES
         raw_stage_bytes = B_TOPK * d_nope
@@ -461,7 +461,7 @@ def make_main_kernel(model_type, presence, use_pdl=False, *, backend_config=None
 
         initialize_protocol()
 
-        # The rings' pre-completed first phases (plan.md): a first use takes no K bytes from them; the raw stages
+        # The rings' pre-completed first phases (records/flashmla_sparse_decode_head64/plan.md): a first use takes no K bytes from them; the raw stages
         # keep only V32 stage 1's tail on their ring; the index stages start free.
         for stage in range(NUM_BUFS):
             mk.give(raw_free_l, stage, at=(stage, 1), owns=raw_rest(stage), completion="init")
@@ -976,7 +976,7 @@ def make_main_kernel(model_type, presence, use_pdl=False, *, backend_config=None
                                             txl.uint32(D_V * 4),
                                         )
                                     txl.ptx.cp.async_.bulk.commit_group()
-                        # Port: the last Tensor Memory loads before the barrier that orders the deallocation (plan.md).
+                        # Port: the last Tensor Memory loads before the barrier that orders the deallocation (records/flashmla_sparse_decode_head64/plan.md).
                         txl.ptx.tcgen05.fence__before_thread_sync()
 
                     # kernel.cuh:116 uses the unaligned spelling because the
@@ -1265,7 +1265,7 @@ def make_main_kernel(model_type, presence, use_pdl=False, *, backend_config=None
                                     rs_index.advance()
                             with mk.task("pv_drain", 0):
                                 # Port: the last PV's completion, before the next request's Q TMA overwrites K stage 0
-                                # (plan.md). The source orders them by WG0's wait and the request barrier only. K stage 0
+                                # (records/flashmla_sparse_decode_head64/plan.md). The source orders them by WG0's wait and the request barrier only. K stage 0
                                 # and Q's Tensor Memory come with the last commit and go back to the launch for the next
                                 # request's Q copy.
                                 last_stage = 1 - rs_buf.stage
@@ -1358,7 +1358,7 @@ def make_main_kernel(model_type, presence, use_pdl=False, *, backend_config=None
                                         txl.ptx.mov.b32(cur_indices[2], next_indices[2])
                                         txl.ptx.mov.b32(cur_indices[3], next_indices[3])
                                     # The raw stage; on the request's first block, K stage 1's NoPE for the dequant warps, and the
-                                    # other raw stage's output part when the request has one block (plan.md).
+                                    # other raw stage's output part when the request has one block (records/flashmla_sparse_decode_head64/plan.md).
                                     mk.give(raw_ready_l, rs_buf.stage, at=(rs_buf.stage,),
                                             owns=raw_all(rs_buf.stage) + (kn(1, block_idx == start_block),
                                                                          raw_out(1 - rs_buf.stage, unused)),
@@ -2012,7 +2012,7 @@ def make_main_kernel(model_type, presence, use_pdl=False, *, backend_config=None
                                     )
                             txl.ptx.fence.proxy.async_.shared__cta()
                             # The stage's NoPE; a raw stage's output part after its last read in the request, and in a one-block
-                            # request the other stage's NoPE and raw output part (plan.md).
+                            # request the other stage's NoPE and raw output part (records/flashmla_sparse_decode_head64/plan.md).
                             mk.give(nope_ready_l, rs_buf.stage, at=(rs_buf.stage,),
                                     owns=(kn(rs_buf.stage), raw_out(rs_buf.stage, last), kn(1 - rs_buf.stage, unused),
                                           raw_out(1 - rs_buf.stage, unused)))

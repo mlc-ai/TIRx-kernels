@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import importlib
 import math
 
 import ml_dtypes
@@ -179,7 +180,7 @@ _H2, _KV16, _CLC = "h2_sq65_skv255_kv4_mask", "clc_sq192_skv1024_kv16_nomask_res
 _ERROR = {"verdict": "error"}
 
 _FAULTS = {
-    # ---- the original's code at each repair (plan.md, differences 2-4) ----
+    # ---- the original's code at each repair (records/cudnn_sm100_bsa_forward_blk64/plan.md, differences 2-4) ----
     # The softmax loads S right after spo_full, without tcgen05.fence::after_thread_sync.
     "no_score_fence": warned(Fault(
         """owns=score(stage, local_warp) + output(stage, local_warp, iteration != 0))
@@ -350,11 +351,14 @@ _FAULTS = {
 
 
 _LARGE_LABELS = {c["label"] for c in _LARGE_CASES}
-_FRONTIER_LABELS = {c["label"] for c in _CHECKER_CASES + _PRESSURE_CASES}
 
 
 class CudnnSm100BsaForwardBlk64(Example):
     original, program = original, program
+
+    def gpu_entry(self, case):
+        """The public module, whose run_test the GPU test runs."""
+        return importlib.import_module("tirx_kernels.ported.cudnn.bsa.block_sparse_attention_forward_sm100_blk64")
     backend = _OFFLINE_BACKEND
     meta = frozenset(["sms", "rescale", "kernel"])
     small = tuple(c for c in _CHECKER_CASES if c["label"] not in _LARGE_LABELS)
@@ -364,7 +368,7 @@ class CudnnSm100BsaForwardBlk64(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md). Upstream Racecheck only asks for
+    # The original's defects the checker found (the port repairs them; records/cudnn_sm100_bsa_forward_blk64/plan.md). Upstream Racecheck only asks for
     # review at these sites; cuDNN Frontend's bf16 path has the same code.
     defects = (
         Defect("no tcgen05.fence::after_thread_sync after TMEM handoff waits", kind="tcgen05", ptx="9.7.17.6.4",
@@ -383,18 +387,6 @@ class CudnnSm100BsaForwardBlk64(Example):
         else:
             make = module.make_forward_kernel
         return make(**self.arguments(case), backend_config=self.backend).func
-
-    def gpu_kernels(self, case):
-        """(ours, original): the entry's pipeline, the forward then, with splits, the combine; a combine frontier
-        the combine alone, on the checker's partials (``gpu_inputs``)."""
-        if case.get("kernel") == "combine":
-            return self.kernels(case)
-        args = self.arguments(case)
-        ours = self.program.get_kernel(**args, backend_config=self.backend)
-        theirs = [original.make_forward_kernel(**args, backend_config=self.backend).func]
-        if original._resolve_splits(args["kv_splits"]) > 1:
-            theirs.append(combine_source.make_combine_kernel(**args, backend_config=self.backend).func)
-        return ours, theirs
 
     def checker_inputs(self, config):
         c = _config(config)
@@ -438,63 +430,6 @@ class CudnnSm100BsaForwardBlk64(Example):
 
     def checker_options(self, config):
         return {} if config["sms"] is None else {"num_sm": config["sms"]}
-
-    def gpu_inputs(self, config):
-        """The source's inputs; a forward frontier (checker or pressure case) runs the checker's Q, K, V and block
-        metadata (``_forward_inputs``: the scores decide which groups rescale, the metadata each item's blocks), K
-        and V without the zero tail past the last head's keys, so the GPU runs what MK checked. A combine frontier
-        runs the checker's partial output and LSE (its dead splits and dead rows; the forward writes none)."""
-        import torch
-
-        from tirx_kernels.ported.cudnn.bsa._block_sparse_attention_forward_sm100_blk64 import data
-
-        if config.get("kernel") == "combine":
-            x = self.checker_inputs(config)
-            return {"combine": {name: torch.from_numpy(np.ascontiguousarray(x[name])).cuda()
-                                for name in ("out_partial", "lse_partial")},
-                    "sizes": {name: x[name].size for name in ("out", "lse")}}
-        values = data.prepare_data(**_config(config))
-        if config["label"] in _FRONTIER_LABELS and config["kernel"] == "forward":
-            names = ("q", "k", "v", "block_index", "block_nums", "split_offsets", "block_sizes")
-            for name, array in zip(names, _forward_inputs(config)):
-                tensor = values["inputs"][name]
-                raw = torch.from_numpy(np.ascontiguousarray(array).reshape(-1)[:tensor.numel()].view(np.uint8).copy())
-                tensor.copy_(raw.view(tensor.dtype).reshape(tensor.shape))
-        return values
-
-    def gpu_launch(self, config, data):
-        """Fresh outputs (and the output TensorMap on them) for one launch of the pipeline."""
-        import torch
-
-        from mvtools import compare
-        from tirx_kernels.ported.cudnn.bsa._block_sparse_attention_forward_sm100_blk64 import data as source_data
-
-        if config.get("kernel") == "combine":
-            sizes, partials = data["sizes"], data["combine"]
-            out = {"out": torch.full((sizes["out"],), float("nan"), dtype=torch.bfloat16, device="cuda"),
-                   "lse": torch.full((sizes["lse"],), 12345.25, dtype=torch.float32, device="cuda")}
-            return compare.Launch((partials["out_partial"], partials["lse_partial"], out["out"], out["lse"]), out,
-                                  keep=(data, out))
-        c, inputs = data["config"], data["inputs"]
-        splits = data["derived"]["num_splits"]
-        out = {"out": torch.full_like(data["tirx"]["out"], float("nan")),
-               "lse": torch.full_like(data["tirx"]["lse"], 12345.25)}
-        if splits > 1:
-            out["partial_out"] = torch.full_like(data["tirx"]["partial_out"], float("nan"))
-            out["partial_lse"] = torch.full_like(data["tirx"]["partial_lse"], 12345.25)
-        producer_out = out["partial_out"] if splits > 1 else out["out"]
-        producer_lse = out["partial_lse"] if splits > 1 else out["lse"]
-        maps = source_data._build_tensor_maps(inputs["q"], inputs["k"], inputs["v"], producer_out,
-                                              seqlen_q=c["seqlen_q"], seqlen_kv=c["seqlen_kv"],
-                                              heads=c["num_q_heads"], kv_heads=c["num_kv_heads"], batch=c["batch"])
-        stages = [(maps["q"].ptr, maps["k"].ptr, maps["v"].ptr, maps["o"].ptr, producer_lse.reshape(-1),
-                   inputs["block_index"].reshape(-1), inputs["block_sizes"].reshape(-1),
-                   inputs["block_nums"].reshape(-1), inputs["split_offsets"].reshape(-1),
-                   inputs["softmax_scale"] * math.log2(math.e))]
-        if splits > 1:
-            stages.append((out["partial_out"].reshape(-1), out["partial_lse"].reshape(-1), out["out"].reshape(-1),
-                           out["lse"].reshape(-1)))
-        return compare.Launch(tuple(stages), out, keep=(data, out, maps))
 
 
 EXAMPLE = CudnnSm100BsaForwardBlk64()

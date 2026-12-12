@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""FlashInfer selective-state-update STP simple kernel decomposed into Tasks; see plan.md."""
+"""FlashInfer selective-state-update STP simple kernel decomposed into Tasks; see records/flashinfer_mamba_ssu_stp_simple/plan.md."""
 
 from typing import Any
 

@@ -43,7 +43,7 @@ _SMALL_CASES = (
     case("no_update", update_state=False),
     case("padded", pad_every=2, has_d=False, has_dt_bias=False),
     # Philox stores four halves a lane (dstate 128). The original passes cvt.rs.f16x2 an unmasked Philox word
-    # (plan.md): upstream NumSim rejects it.
+    # (records/flashinfer_mamba_ssu_mtp_vertical/plan.md): upstream NumSim rejects it.
     {**case("philox10", state_dtype="float16", philox_rounds=10, dstate=128),
      "expected_verdicts": {"racecheck": "error", "synccheck": "error"}},
 )
@@ -141,7 +141,7 @@ _FAULTS = {
         "                with txl.if_(head < NHEADS), txl.then_():\n                    wait(out_link",
         "                with txl.if_(head < head_base + 3), txl.then_():\n                    wait(out_link",
         {"partial_chunk": {"verdict": "error"}}),
-    # The repair (plan.md): the Philox words unmasked, as the source passes them to cvt.rs.f16x2.
+    # The repair (records/flashinfer_mamba_ssu_mtp_vertical/plan.md): the Philox words unmasked, as the source passes them to cvt.rs.f16x2.
     "source_unmasked_rbits": Fault(
         "txl.bitwise_and(random_words[ri], txl.uint32(0x1FFF1FFF))",
         "random_words[ri]",
@@ -158,7 +158,6 @@ _FAULTS = {
 
 
 _LARGE_LABELS = {c["label"] for c in _LARGE_CASES}
-_FRONTIER_LABELS = {c["label"] for c in _CHECKER_CASES + _PRESSURE_CASES}
 
 
 class FlashinferMambaSsuMtpVertical(Example):
@@ -171,7 +170,7 @@ class FlashinferMambaSsuMtpVertical(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/flashinfer_mamba_ssu_mtp_vertical/plan.md).
     defects = (
         Defect('unmasked Philox rbits to cvt.rs.f16x2 (reserved bits nonzero)', kind='usage', ptx='9.7.10.24', control='source_unmasked_rbits', upstream='racecheck,synccheck'),
     )
@@ -203,28 +202,6 @@ class FlashinferMambaSsuMtpVertical(Example):
             "tensor_x": tensor_map(inputs["x"], "bfloat16", (dim, h, t, b), (dim, h * dim, t * h * dim), (dim, 1, t, 1)),
         }
         return {**maps, **inputs}
-
-    def gpu_inputs(self, config):
-        """The original's inputs; a frontier (checker or pressure case) reads the checker's slots (the simple
-        example's ``upload_indices``)."""
-        data = original.prepare_data(**_config(config))
-        if config["label"] in _FRONTIER_LABELS:
-            _simple_frontier.upload_indices(config, data)
-        return data
-
-    def gpu_launch(self, config, data):
-        """The kernel updates the state (which the state TensorMap reads), the intermediate states and the output in
-        place: each launch gets its own copies and a state TensorMap over its own state."""
-        from mvtools import compare
-
-        own = dict(data)
-        for name in ("tirx_state_storage", "tirx_output", "tirx_intermediate_states"):
-            if data.get(name) is not None:
-                own[name] = data[name].clone()
-        own["tensor_maps"] = original._build_tensor_maps(own)
-        written = {name: own[name] for name in ("tirx_state_storage", "tirx_output", "tirx_intermediate_states")
-                   if own.get(name) is not None}
-        return compare.Launch(original._tirx_args(own), written, keep=own)
 
 
 EXAMPLE = FlashinferMambaSsuMtpVertical()

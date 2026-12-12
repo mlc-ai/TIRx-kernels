@@ -6,8 +6,6 @@ and the native, item-only retry and extended megakernels, each checked as its ow
 
 from __future__ import annotations
 
-import os
-from contextlib import contextmanager
 
 import ml_dtypes
 import numpy as np
@@ -261,99 +259,6 @@ def _fused_shape(c):
     return c["hv"], max(1, max(map(len, p2))), max(1, max(map(len, p1)))
 
 
-@contextmanager
-def _sms(count):
-    """The SM count the original's launch plan reads (``hardware_num_sms``) while its kernels are built and launched:
-    a frontier's ``ctas``, so the GPU runs the grid and schedule MK checked."""
-    name = "TIRX_PREPARE_NUM_SMS"
-    old = os.environ.get(name)
-    if count is not None:
-        os.environ[name] = str(count)
-    try:
-        yield
-    finally:
-        if count is not None:
-            if old is None:
-                os.environ.pop(name, None)
-            else:
-                os.environ[name] = old
-
-
-def _launch(data):
-    """The original's ``setup`` without compiling or launching: each stage's arguments, the outputs, the reset of
-    the ready flags before a call (``setup`` advances the epoch instead), and the buffers to keep alive."""
-    import torch
-    from tirx_kernels.runner import hardware_num_sms
-
-    cfg = data["config"]
-    T, H = cfg.total_tokens, cfg.num_qk_heads
-    q, k, v, beta = data["q"], data["k"], data["v"], data["beta"]
-    Aqk, Akk, g = data["Aqk"], data["Akk"], data["g"]
-    h0, do, dht = data["initial_state"], data["do"], data["dht"]
-    cu_seqlens = data["cu_seqlens"].to(dtype=torch.int64).contiguous()
-    out = {n: data[n] for n in ("dq", "dk", "dv", "db", "dg", "dh0")}
-    device = q.device
-    HQ, HV, N = H, v.shape[2], h0.shape[0]
-    total_chunks, full_chunks = original._count_chunks(cu_seqlens)
-    num_sms = hardware_num_sms()
-    num_chunks_max = (T + C - 1) // C + N
-    hsnap = torch.empty((num_chunks_max, HV, D, D), dtype=torch.bfloat16, device=device)
-    egcache = torch.empty((1, T, HV, D), dtype=torch.bfloat16, device=device)
-    stream_counter = torch.zeros((4,), dtype=torch.int32, device=device)
-    tm, sm = original.token_map, original.state_map
-    maps = {"q": tm(q, T, HQ, D, 64), "k": tm(k, T, HQ, D, 64), "v": tm(v, T, HV, D, 64), "g": tm(g, T, HV, D, 32),
-            "do": tm(do, T, HV, D, 64), "eg": tm(egcache, T, HV, D, 64), "aqk": tm(Aqk, T, HV, C, C),
-            "akk": tm(Akk, T, HV, C, C), "h": sm(hsnap, num_chunks_max * HV)}
-    range_parts = original._range_parts(N * HV)
-    range_entries = N * HV * range_parts
-    fused = HQ == HV and HV % 8 == 0 and full_chunks
-    retry_words = 0 if fused else 1 + total_chunks * HQ
-    range_flags = torch.empty((range_entries + retry_words,), dtype=torch.int32, device=device)
-    if retry_words:
-        range_flags[range_entries:].zero_()
-    range_allowed = int(int(torch.diff(cu_seqlens.cpu()).max()) <= 4096)
-    epoch = 1
-    guard_args = (v.view(-1), do.view(-1), h0.view(-1), dht.view(-1), g.view(-1), cu_seqlens, range_flags,
-                  range_entries)
-    outputs = tuple(out[n].view(-1) for n in ("dq", "dk", "dv", "db", "dg", "dh0"))
-    keep = [data, maps, hsnap, egcache, stream_counter, range_flags, cu_seqlens]
-    if fused:
-        num_chains = N * HV
-        num_ctas = min(num_sms, num_chains)
-        classes = (original.SCHEDULE_CLASSES
-                   if (num_ctas == original._TUNED_NUM_CTAS and num_chains == original._TUNED_NUM_CHAINS)
-                   else "legacy")
-        sched, _, _ = original.build_schedule_tensor(num_chains, num_ctas, classes, device)
-        flags = torch.zeros((num_chains,), dtype=torch.int32, device=device)
-        maps["beta"] = tm(beta, T, HV // 8, 8, 8, swizzle=0)
-        args = (q.view(-1), k.view(-1), v.view(-1), beta.view(-1), Aqk.view(-1), Akk.view(-1), g.view(-1),
-                egcache.view(-1), do.view(-1), dht.view(-1), h0.view(-1), hsnap.view(-1), cu_seqlens, flags, sched,
-                *outputs, *(maps[n].ptr for n in ("q", "k", "v", "g", "eg", "beta", "do", "aqk", "akk", "h")),
-                float(data["scale"]), N, num_ctas)
-        stages = (guard_args, (*args, epoch, range_flags, range_entries),
-                  (*args, epoch, range_flags, range_allowed, range_entries))
-        keep += [flags, sched]
-    else:
-        dhsnap = torch.empty((num_chunks_max, HV, D, D), dtype=torch.bfloat16, device=device)
-        maps["dh"] = sm(dhsnap, num_chunks_max * HV)
-        num_chains = N * HV
-        flags = torch.zeros((2 * num_chains,), dtype=torch.int64, device=device)
-        num_items = total_chunks * HQ
-        num_ctas = min(num_sms, 2 * num_chains + num_items)
-        lens = torch.diff(cu_seqlens.cpu()).tolist()
-        stream_tab, item_tab, seq_tab = (t.to(device) for t in original.build_mega_tables(lens, HQ, HV, num_ctas))
-        args = (q.view(-1), k.view(-1), v.view(-1), beta.view(-1), Aqk.view(-1), Akk.view(-1), g.view(-1),
-                egcache.view(-1), do.view(-1), dht.view(-1), h0.view(-1), hsnap.view(-1), dhsnap.view(-1),
-                cu_seqlens, *outputs, stream_counter, flags, stream_tab, item_tab, seq_tab,
-                *(maps[n].ptr for n in ("q", "k", "v", "g", "eg", "do", "aqk", "akk", "h", "dh")),
-                float(data["scale"]), N, num_items, num_ctas)
-        stages = (guard_args, (*args, epoch, range_flags, range_entries),
-                  (*args, epoch, range_flags, range_allowed, range_entries),
-                  (*args, epoch, range_flags, range_allowed, range_entries))
-        keep += [dhsnap, flags, stream_tab, item_tab, seq_tab]
-    return stages, out, flags.zero_, keep
-
-
 _LARGE_LABELS = {c["label"] for c in _LARGE_CASES}
 
 # Cost series along a sequence's chunk count (the benchmark's 1024-token sequences have 16): the native kernels,
@@ -445,7 +350,7 @@ _FAULTS = {
         "            with txl.if_(txl.lane_id() == txl.int32(0)), txl.then_():\n"
         "                b_work_free.arrive(slot)\n\n"
         "        def work_free_wait(j):\n"
-        "            \"\"\"Repair (plan.md): the loader waits until the slot's previous word was read.\"\"\"\n"
+        "            \"\"\"Repair (records/kda_backward_packed/plan.md): the loader waits until the slot's previous word was read.\"\"\"\n"
         "            b_work_free.wait(j % txl.int32(ITEM_RING), ((j // txl.int32(ITEM_RING)) & txl.int32(1)) ^ txl.int32(1))\n",
         "            pass\n\n"
         "        def work_free_wait(j):\n"
@@ -574,22 +479,6 @@ class KdaBackwardPacked(Example):
     gpu_only = covering(original.CONFIGS, pairs=("gate_profile", "family"), covered=small + large + pressure + bench,
                         view=_gpu_params)
     cost = _COST_CASES
-    # The original deadlocks on these (defect 2, the tile slot: a CTA with a second forward stream after an odd
-    # chunk count; B200, Nov 21: no finish 60 s after launch, the program under 1 s). The user's exception: a
-    # frontier on which the original hangs is not compared on the GPU.
-    original_skip = {label: "the original deadlocks here (its defect 2, the tile slot)" for label in (
-        "nmega_hq2_hv4_s129_79",
-        "nmega_hq2_hv4_s129_79_1cta",
-        "nmega_hq2_hv8_tails",
-        "retry_hq2_hv4_s129_79",
-        "retry_mixed_hq2_hv4_s129_79",
-        "xmega_hq2_hv4_s129_1cta",
-        "xmega_hq2_hv4_s129_79",
-        "xmega_hq2_hv8_tails",
-        "xmega_mild_no_range_hq2_hv4",
-        "xmega_mixed_hq2_hv2_g1",
-        "xmega_mixed_hq2_hv4_s129_79",
-    )}
     faults = _FAULTS
     defects = (
         Defect("MMA lanes' diagonal copy published only by the elected lane's commit", kind="sync", ptx="9.7.14.2",
@@ -644,32 +533,6 @@ class KdaBackwardPacked(Example):
     def _config(self, case):
         """The original's configuration of a frontier (or a timed case)."""
         return _original_config(case)
-
-    def gpu_kernels(self, case):
-        cfg = original._cfg(**self._config(case))
-
-        def pipeline(module):
-            builders = {"guard": module.make_range_guard, "native_mega": module.make_native_mega_kernel,
-                        "native_fused": module.make_native_fused_kernel, "mega": module.make_mega_kernel,
-                        "fused": module.make_fused_kernel}
-            stages = [builders[kind](*args, backend_config=self.backend).func
-                      for kind, *args in original._launch_cache_keys(cfg)]
-            if not cfg.uses_fused_path:
-                retry = module.make_retry_mega_kernel(cfg.num_qk_heads, cfg.num_v_heads, backend_config=self.backend)
-                stages.insert(2, retry.func)
-            return tuple(stages)
-
-        with _sms(case.get("ctas")):
-            return pipeline(program), pipeline(original)
-
-    def gpu_inputs(self, case):
-        return original.prepare_data(**self._config(case))
-
-    def gpu_launch(self, case, data):
-        from mvtools.compare import Launch
-
-        with _sms(case.get("ctas")):
-            return Launch(*_launch(data))
 
     def checker_options(self, case):
         return {"num_sm": case["ctas"]} if "ctas" in case else {}

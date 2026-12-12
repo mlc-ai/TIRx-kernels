@@ -13,7 +13,7 @@ function-pointer template parameter; ``dtype`` mirrors the fp16/bf16 runtime
 dispatch.  The TIRx specializations follow the source launch: one CTA per
 token, ``min(d / 8, 1024)`` threads, 16-byte vectorized access, and
 ``griddepcontrol`` PDL intrinsics.  The duplicated scalar suffix in the pinned
-source is removed as described in ``plan.md``.
+source is removed as described in ``records/flashinfer_act_and_mul/plan.md``.
 """
 
 from typing import Any

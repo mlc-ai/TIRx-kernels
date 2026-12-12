@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""cuDNN SM100 projection GEMM with RoPE and MXFP8 outputs (MXFP8 input) decomposed into Tasks; see plan.md."""
+"""cuDNN SM100 projection GEMM with RoPE and MXFP8 outputs (MXFP8 input) decomposed into Tasks; see records/cudnn_sm100_proj_rope_mxfp8_mxfp8in/plan.md."""
 
 import tirx_kernels.tirx_lite as txl
 
@@ -378,7 +378,7 @@ def _make_kernel(tokens, k_dim, num_heads, *, backend_config=None):
                                 ab_pipe.full.ptr_to([handle_stage]),
                                 txl.uint64(0),
                             )
-                    # Port: the source arms ab_full before the stage's copies (plan.md).
+                    # Port: the source arms ab_full before the stage's copies (records/cudnn_sm100_proj_rope_mxfp8_mxfp8in/plan.md).
                     with txl.if_(_elected()):
                         with txl.then_():
                             mk.give(ab_full, item, at=(handle_stage,), completion="target", tx=40_960,
@@ -563,7 +563,7 @@ def _make_kernel(tokens, k_dim, num_heads, *, backend_config=None):
                                         staged_words[vector * 2 + 1],
                                     )
                         # Port: the accumulator returns to the MMA warp after its loads complete and are
-                        # fenced (plan.md).
+                        # fenced (records/cudnn_sm100_proj_rope_mxfp8_mxfp8in/plan.md).
                         txl.ptx.tcgen05.wait__ld.sync.aligned()
                         txl.ptx.tcgen05.fence__before_thread_sync()
                         txl.cuda.warp_sync()

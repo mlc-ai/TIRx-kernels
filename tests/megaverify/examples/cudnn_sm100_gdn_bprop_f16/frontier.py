@@ -128,12 +128,12 @@ def _no_fence_before(link, frontiers, count=1, indent=_I):
 _SEED_INP = _S + 'mk.give(links["dstate_inp_ready"], inp_stage, at=(inp_stage,), owns=tq(DSI))\n' + _S + "stage_dstate_smem()\n"
 _RESTAGE_INP = _S + 'mk.give(links["dstate_inp_ready"], inp_stage, at=(inp_stage,), owns=tq(DSI))\n\n'
 _FAULTS = {
-    # ---- the repairs and port differences undone (plan.md; one per situation and mechanism of each change) ----
+    # ---- the repairs and port differences undone (records/cudnn_sm100_gdn_bprop_f16/plan.md; one per situation and mechanism of each change) ----
     # Change 1: a thread's take of TMEM a commit filled; the MMA warp's take of TMEM threads released.
     "kk_ready_take_no_fence": without_after_fence(_PROGRAM, 'owns=tq(ACC0) + sm(*k_s(k_cursor.stage), R))', {f: "warning" for f in (_F1,)}),
     "dstate_scale_take_no_fence": without_after_fence(_PROGRAM, 'at=(dstate_stage, dstate_acc.phase), owns=tm(DST))', {f: "warning" for f in (_F1,)}),
     # Change 2: CG0's release after its loads (wait::ld and fence), and a fence-only release.
-    "kk_release": _without(_I + "# The KK loads complete and fenced before the accumulator is released (plan.md, change 2).\n"
+    "kk_release": _without(_I + "# The KK loads complete and fenced before the accumulator is released (records/cudnn_sm100_gdn_bprop_f16/plan.md, change 2).\n"
                            + _I + "txl.ptx.tcgen05.wait__ld.sync.aligned()\n" + _I + "txl.ptx.tcgen05.fence__before_thread_sync()\n",
                            (_F1,)),
     "dq_scale_done_fence": warned(_no_fence_before("dq_scale_done", (_F1,), indent=_I + "    "), 'W-tcgen'),
@@ -145,14 +145,14 @@ _FAULTS = {
     "y_ready_fence": warned(_no_fence_before("y_ready", (_F1,)), 'W-tcgen'),
     "seed_dstate_inp_fence": warned(_without(_S + "txl.ptx.tcgen05.fence__before_thread_sync()\n" + _SEED_INP, (_F2,),
                                       new=_SEED_INP), 'W-tcgen'),
-    "dstate0_load_wait": _without("                            # The next row's GEMM 7 or seed rewrites DSTATE (plan.md, change 3).\n"
+    "dstate0_load_wait": _without("                            # The next row's GEMM 7 or seed rewrites DSTATE (records/cudnn_sm100_gdn_bprop_f16/plan.md, change 3).\n"
                                   "                            txl.ptx.tcgen05.wait__ld.sync.aligned()\n"
                                   "                            txl.ptx.tcgen05.fence__before_thread_sync()\n", (_F2,)),
     # Change 4: a TMA rewrite after CG1's generic read.
-    "q_cg1_proxy_fence": _without(_I + "# The Q stage's ldmatrix reads before the next TMA load rewrites it (plan.md, change 4).\n"
+    "q_cg1_proxy_fence": _without(_I + "# The Q stage's ldmatrix reads before the next TMA load rewrites it (records/cudnn_sm100_gdn_bprop_f16/plan.md, change 4).\n"
                                   + _I + "txl.ptx.fence.proxy.async_.shared__cta()\n", (_F1,)),
     # Change 7 (the ticket across CTAs and on one CTA), 11, 12, 13.
-    "sched_warp_sync": _without("                # Every lane read the ticket: joined before the elected lane releases the slot (plan.md).\n"
+    "sched_warp_sync": _without("                # Every lane read the ticket: joined before the elected lane releases the slot (records/cudnn_sm100_gdn_bprop_f16/plan.md).\n"
                                 "                txl.cuda.warp_sync()\n", (_F3, _F2)),
     "dot_unguarded": _without("                    with txl.if_(dot_used), txl.then_():\n", (_F1,),
                               new="                    with txl.if_(txl.bool(True)), txl.then_():\n"),
@@ -161,7 +161,7 @@ _FAULTS = {
                                      + _I + '    mk.take(links["state_dot_done"]', (_F1, _F2),
                                      new=_I + "with txl.if_(chunk >= wstart + 1), txl.then_():\n"
                                          + _I + '    mk.take(links["state_dot_done"]'),
-    "state_dot_done_every_chunk": _without(_I + "# Only where CG1 waits it (plan.md, change 13).\n"
+    "state_dot_done_every_chunk": _without(_I + "# Only where CG1 waits it (records/cudnn_sm100_gdn_bprop_f16/plan.md, change 13).\n"
                                            + _I + "with txl.if_(chunk >= wstart + 1), txl.then_():\n"
                                            + _I + '    mk.give(links["state_dot_done"]', (_F1,),
                                            new=_I + "with txl.if_(txl.bool(True)), txl.then_():\n"
@@ -202,7 +202,7 @@ _FAULTS = {
     "empty_row_dstate0_short": _without("owns=(W(dstate0[state_base : state_base + _DV * _DK]),) + (", (_F2,),
                                         new="owns=(W(dstate0[state_base : state_base + _DV * _DK - 1]),) + ("),
 }
-# The links: one take and one give per (situation, mechanism) (plan.md, Frontiers). Takes: a TMA-filled stage
+# The links: one take and one give per (situation, mechanism) (records/cudnn_sm100_gdn_bprop_f16/plan.md, Frontiers). Takes: a TMA-filled stage
 # (`k_ready`, the two-stage ring), a stage a commit frees (`k_mma_done`) or threads free (`k_cg0_done`), a stage
 # threads fill (`gate_ready`), TMEM a commit fills (`kk_ready`) or threads hand back (`du_inp_ready`). Gives: the TMA
 # arming (`k_ready`), thread arrivals (`k_cg0_done`), a commit (`kk_ready`), the cp.async arrive (`beta_ready`).
@@ -264,9 +264,6 @@ class CudnnSm100GdnBpropF16(Example):
 
     def get_kernel(self, module, case):
         return tuple(module.get_kernel(**self.arguments(case), backend_config=self.backend))
-
-    def checker_inputs(self, case):
-        return list(self.launch_inputs(case)[:2])
 
     def launch_inputs(self, case):
         """The two launches' inputs over one memory: the prologue's base TensorMap images name the same Q, K, V, dO,
@@ -337,64 +334,12 @@ class CudnnSm100GdnBpropF16(Example):
             work_items=work, work_count=count, scheduler=scheduler, scale=np.float32(c["scale"]))
         return prologue, main, tensors
 
+
+    def checker_inputs(self, case):
+        return list(self.launch_inputs(case)[:2])
+
     def checker_options(self, case):
         return {}
-
-    def gpu_inputs(self, case):
-        """The original's inputs; the entering-state checkpoints random (the original fills them with the cuDNN
-        reference recompute, an input of both kernels)."""
-        import torch
-
-        def random_checkpoints(data):
-            generator = torch.Generator(device="cuda").manual_seed(20260831)
-            checkpoints = data["checkpoints"]
-            checkpoints.copy_((0.02 * torch.randn(checkpoints.shape, generator=generator, device="cuda"))
-                              .to(checkpoints.dtype))
-
-        prepare = original._prepare_state_checkpoints
-        original._prepare_state_checkpoints = random_checkpoints
-        try:
-            return original._prepare_data(_config(case))
-        finally:
-            original._prepare_state_checkpoints = prepare
-
-    def gpu_launch(self, case, data):
-        """One side's two launches on ``data``'s inputs: fresh outputs (NaN-filled, as the original's), their
-        TensorMaps, work tables and descriptor workspace, built by the original's own host code."""
-        import torch
-
-        from mvtools import compare
-
-        config = data["config"]
-        out, _ = original._new_outputs(torch, config, data["q"].shape[0])
-        maps = original._base_tensor_maps({**data, "side": out}, "side")
-        work = original._prepare_work_tables(torch, config)["tirx"]
-        owner, workspace = original._aligned_i64(
-            torch, original._TENSOR_MAP_BYTES * (original._TENSOR_MAP_ARRAYS * len(config["seq_lens"]) + 1))
-        dummy_i32 = torch.zeros(8, dtype=torch.int32, device="cuda")
-        dummy_f32 = torch.zeros(max(config["heads"], 1), dtype=torch.float32, device="cuda")
-        prologue = (
-            *maps, workspace, data["cu_seqlens"],
-            *(t.view(torch.uint8).reshape(-1) for t in (data["q"], data["k"], data["v"], data["do"],
-                                                        data["checkpoints"], out["dq"], out["dk"], out["dv"])),
-            work["staging"].reshape(-1) if work["staging"] is not None else dummy_i32,
-            work["work_count"], work["work_items"].reshape(-1), work["sched_all"], len(config["seq_lens"]),
-            *(t.stride(0) * t.element_size() for t in (data["q"], data["k"], data["v"], data["do"],
-                                                       data["checkpoints"], out["dq"], out["dk"], out["dv"])),
-            original._BT,
-        )
-        main = (
-            workspace, len(config["seq_lens"]), data["gate"].reshape(-1),
-            data["a_log"] if data["a_log"] is not None else dummy_f32,
-            data["dt_bias"] if data["dt_bias"] is not None else dummy_f32,
-            data["beta"].reshape(-1), out["dgate"].reshape(-1), out["dbeta"].reshape(-1), data["cu_seqlens"],
-            out.get("d_initial_state", dummy_f32).reshape(-1),
-            data["d_final_state"].reshape(-1) if data["d_final_state"] is not None else dummy_f32,
-            work["work_items"].reshape(-1), work["work_count"],
-            work["scheduler"] if work["scheduler"] is not None else dummy_i32,
-            float(config["scale"]),
-        )
-        return compare.Launch((prologue, main), out, keep=(maps, owner, work, dummy_i32, dummy_f32))
 
 
 EXAMPLE = CudnnSm100GdnBpropF16()

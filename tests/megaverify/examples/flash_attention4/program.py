@@ -496,7 +496,7 @@ def make_kernel(
         else:
             txl.cuda.cta_sync()
 
-        # ---- links and regions (plan.md) -------------------------------------
+        # ---- links and regions (records/flash_attention4/plan.md) -------------------------------------
         pair = (0, cta_group) if USE_2CTA else None
         commit_mask = 3 if USE_2CTA else None
         launcher = mk.link()
@@ -987,7 +987,7 @@ def make_kernel(
         # =====================================================================
         # Port: every role loops over its own tasks, so each warpgroup executes setmaxnreg once (PTX:
         # "all warps in the warpgroup must synchronize explicitly before executing subsequent setmaxnreg
-        # instructions"); upstream FA4's roles each run their own tile loop (plan.md).
+        # instructions"); upstream FA4's roles each run their own tile loop (records/flash_attention4/plan.md).
         current = {}
 
         @contextlib.contextmanager
@@ -1201,7 +1201,7 @@ def make_kernel(
             # -------- warp 0: MMA issuer — orig:L896-1059 --------------------
             with r_mma, each_task() as (m_block_idx, batch_idx, kv_head_idx, task_id):
               with mk.task("attention_mma", task_id, ref=numerical(attention_mma_ref), tol=(1e-4, 1e-3)):
-                # The score columns stay with this warp between tasks (plan.md).
+                # The score columns stay with this warp between tasks (records/flash_attention4/plan.md).
                 mk.take(launcher, task_id * 8 + 3, owns=score(0, ctas=pair) + score(1, ctas=pair))
                 acc = txl.local_scalar("int32", init=0)
 
@@ -1224,7 +1224,7 @@ def make_kernel(
                                 ki != 0,
                             )
                     with txl.if_(elected()), txl.then_():
-                        # The commit also covers the PV before it: O travels with S (plan.md).
+                        # The commit also covers the PV before it: O travels with S (records/flash_attention4/plan.md).
                         mk.give(score_full, q_stage, at=(q_stage,), completion="tcgen05",
                                 owns=score(q_stage, ctas=pair) + (output(q_stage, ctas=pair) if o_held else ()))
 
@@ -1356,7 +1356,7 @@ def make_kernel(
         with r_softmax, each_task() as (m_block_idx, batch_idx, kv_head_idx, task_id):
           with mk.task("softmax", (task_id, wg_id), ref=numerical(softmax_ref), tol=(2e-3, 1e-4)):
             if EPI_ON_SOFTMAX:
-                # The thread's statistics cell stays with it between tasks (plan.md).
+                # The thread's statistics cell stays with it between tasks (records/flash_attention4/plan.md).
                 mk.take(launcher, task_id * 8 + 4, owns=stats_cell(wg_id))
             row_max = txl.local_scalar("float32")
             row_sum = txl.alloc_local([1], "float32")
@@ -1508,7 +1508,7 @@ def make_kernel(
                         tmem((wg_id * 2 * MMA_N + MMA_N + i * BLK_N // 4) // 2),
                     )
                 txl.ptx.tcgen05.wait__st.sync.aligned()
-                # Port: the lanes' P stores before the MMA warp reads them (plan.md).
+                # Port: the lanes' P stores before the MMA warp reads them (records/flash_attention4/plan.md).
                 txl.ptx.tcgen05.fence__before_thread_sync()
                 mk.give(p_first, wg_id, at=(wg_id,), owns=p_part1(wg_id, warp=warp_id))
                 for i in range(4 - P_SPLIT_Q):
@@ -1521,7 +1521,7 @@ def make_kernel(
                     txl.cuda.iket.mark("softmax-phase-2")
                 txl.ptx.tcgen05.wait__st.sync.aligned()
                 # Port: the score loads complete, and the lanes' accesses are ordered, before the next QK
-                # overwrites the columns (plan.md).
+                # overwrites the columns (records/flash_attention4/plan.md).
                 txl.ptx.tcgen05.wait__ld.sync.aligned()
                 txl.ptx.tcgen05.fence__before_thread_sync()
                 mk.give(p_last, wg_id, at=(wg_id,), owns=score_rest(wg_id, warp=warp_id))
@@ -1613,7 +1613,7 @@ def make_kernel(
                 txl.cuda.iket.range_end(epi_ld_tmem_token[0])
                 txl.ptx.fence.proxy.async_.shared__cta()
                 mk.give(stage_full, wg_id, at=(wg_id,), owns=staged_output(wg_id))
-                # Port: the O loads complete, and are ordered, before the next task's first PV (plan.md).
+                # Port: the O loads complete, and are ordered, before the next task's first PV (records/flash_attention4/plan.md).
                 txl.ptx.tcgen05.wait__ld.sync.aligned()
                 txl.ptx.tcgen05.fence__before_thread_sync()
                 mk.give(p_first, wg_id, at=(wg_id,), owns=output(wg_id, warp=warp_id))
@@ -1666,7 +1666,7 @@ def make_kernel(
                     with txl.if_(any_needs_rescale != 0), txl.then_():
                         with txl.if_(tid_in_wg < BLK_M), txl.then_():
                             # Port: O's PV, relayed by softmax on the statistics barrier, before these accesses
-                            # (plan.md).
+                            # (records/flash_attention4/plan.md).
                             txl.ptx.tcgen05.fence__after_thread_sync()
                             RESCALE_TILE = 16
                             o_row = txl.alloc_local([RESCALE_TILE], "float32")
@@ -1679,9 +1679,9 @@ def make_kernel(
                                         mul_f32x2(o_row, 2 * i, acc_scale)
                                     tmem_store(o_row, 0, addr)
                             txl.ptx.tcgen05.wait__st.sync.aligned()
-                            # Port: the O loads complete before the next PV overwrites the columns (plan.md).
+                            # Port: the O loads complete before the next PV overwrites the columns (records/flash_attention4/plan.md).
                             txl.ptx.tcgen05.wait__ld.sync.aligned()
-                    # Port: the lanes' O accesses before the next PV (plan.md).
+                    # Port: the lanes' O accesses before the next PV (records/flash_attention4/plan.md).
                     txl.ptx.tcgen05.fence__before_thread_sync()
                     mk.give(p_first, i_q, at=(i_q,), owns=output(i_q, warp=warp_id))
                     mk.give(stats_free, 1 - i_q, at=(1 - i_q,), owns=stats_cell(1 - i_q))
@@ -1733,7 +1733,7 @@ def make_kernel(
                     txl.cuda.iket.range_end(epi_ld_tmem_token[0])
                     txl.ptx.fence.proxy.async_.shared__cta()
                     mk.give(stage_full, i_q, at=(i_q,), owns=staged_output(i_q))
-                    # Port: the O loads complete, and are ordered, before the next task's first PV (plan.md).
+                    # Port: the O loads complete, and are ordered, before the next task's first PV (records/flash_attention4/plan.md).
                     txl.ptx.tcgen05.wait__ld.sync.aligned()
                     txl.ptx.tcgen05.fence__before_thread_sync()
                     mk.give(p_first, i_q, at=(i_q,), owns=output(i_q, warp=warp_id))

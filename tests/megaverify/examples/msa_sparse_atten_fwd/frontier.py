@@ -14,7 +14,7 @@ import numpy as np
 from tirx_kernels.ported.msa import sparse_prepare_flat_schedule as schedule
 
 from examples.example import warned, Defect, Example, Fault, covering
-from examples.support import aligned_copy, helper_fault
+from examples.support import aligned_copy
 from . import program
 from tirx_kernels.ported.msa import sparse_atten_fwd as original
 
@@ -118,22 +118,6 @@ def _bits(values, dtype):
     return out.view(np.uint8) if dtype == "float8_e4m3" else out
 
 
-def complete_kv_blocks(csr):
-    """The work records' sixth field, the item's KV block, from the CSR row's level-major coordinates.
-
-    The split-atomic module's ``_work_items`` writes zero there ("written by the producer, unread here"), but the
-    forward reads it as the KV block; the flat-schedule kernel, which produces the records for real, writes it."""
-    import torch
-
-    _, level_of_row = schedule.row_coords(csr["seqlens_k"], csr["config"]["blk_kv"])
-    metadata = csr["scheduler_metadata"]
-    count = int(csr["work_count"].item())
-    if count:
-        levels = torch.tensor(level_of_row, dtype=torch.int32, device=metadata.device)
-        metadata[:count, 5] = levels[metadata[:count, 1].long()]
-    return csr
-
-
 # Small frontiers. ``sms=1`` sizes the schedule for two items: a CTA runs many Q groups, so the Q ring, the S/O
 # slots and (past 16 groups) the s_qidx_meta ring are reused. Every schedule has more grid CTAs than work items
 # (inactive CTAs). Query counts that are not a multiple of a group end in a partial group; causal prefill runs put
@@ -192,8 +176,8 @@ _COST_CASES = tuple({**case(f"cost_s{n}", seqlen_q=n, seqlen_k=n, qhead_per_kv=2
                      "size": n} for n in (1024, 2048, 4096))
 
 # Upstream Racecheck stops on the original at warp 15's setmaxnreg in a CTA past the work count (every schedule has
-# one; plan.md, difference 3), where Synccheck reports incomplete; on the marker-erased program both report, at kernel
-# exit, the K/V barrier that thread 0 arms in such a CTA and nothing completes (plan.md, known gaps).
+# one; records/msa_sparse_atten_fwd/plan.md, difference 3), where Synccheck reports incomplete; on the marker-erased program both report, at kernel
+# exit, the K/V barrier that thread 0 arms in such a CTA and nothing completes (records/msa_sparse_atten_fwd/plan.md, known gaps).
 _UPSTREAM = {"expected_verdicts": {"racecheck": "error", "synccheck": "incomplete", "racecheck-port": "error",
                                    "synccheck-port": "error"}}
 _UPSTREAM_TOO_LONG = {"upstream_not_run": "upstream Racecheck and Synccheck take hours at this size"}
@@ -215,34 +199,34 @@ def _drop(text):
 
 
 _FAULTS = {
-    # ---- the original's code at each repair (plan.md, differences 1-3) ----
+    # ---- the original's code at each repair (records/msa_sparse_atten_fwd/plan.md, differences 1-3) ----
     # The softmax loads S right after the S-full wait, without tcgen05.fence::after_thread_sync.
-    "no_s_full_fence": warned(_drop("""                    # Port: S was written by the QK the commit tracks (plan.md).
+    "no_s_full_fence": warned(_drop("""                    # Port: S was written by the QK the commit tracks (records/msa_sparse_atten_fwd/plan.md).
                     txl.ptx.tcgen05.fence__after_thread_sync()
 """), 'W-tcgen'),
-    "no_p_full_fence": warned(_drop("""                            # Port: the stores are ordered before P is published (plan.md).
+    "no_p_full_fence": warned(_drop("""                            # Port: the stores are ordered before P is published (records/msa_sparse_atten_fwd/plan.md).
                             txl.ptx.tcgen05.fence__before_thread_sync()
 """), 'W-tcgen'),
     # The MMA warp issues PV after the P-full and O-empty waits without the fence (steady loop, drain).
     "no_pv_fence": warned(Fault("""                                owns=o_cols(pv_slot, pv_qi >= 2))
-                        # Port: P and the free O slot came from the softmax threads' tcgen05.st/ld (plan.md).
+                        # Port: P and the free O slot came from the softmax threads' tcgen05.st/ld (records/msa_sparse_atten_fwd/plan.md).
                         txl.ptx.tcgen05.fence__after_thread_sync()
 """, """                                owns=o_cols(pv_slot, pv_qi >= 2))
 """, {_TMA: _ERROR, _G2: _ERROR}), 'W-tcgen'),
     "no_drain_pv_fence": warned(Fault("""                                owns=o_cols(pv_slot2, pv_qi2 >= 2))
-                        # Port: P and the free O slot came from the softmax threads' tcgen05.st/ld (plan.md).
+                        # Port: P and the free O slot came from the softmax threads' tcgen05.st/ld (records/msa_sparse_atten_fwd/plan.md).
                         txl.ptx.tcgen05.fence__after_thread_sync()
 """, """                                owns=o_cols(pv_slot2, pv_qi2 >= 2))
 """, {_TMA: _ERROR, _G2: _ERROR}), 'W-tcgen'),
     # The epilogue frees O without tcgen05.fence::before_thread_sync after its loads.
-    "no_o_empty_fence": warned(_drop("""            # Port: this thread's O loads are ordered before the free O slot is published (plan.md).
+    "no_o_empty_fence": warned(_drop("""            # Port: this thread's O loads are ordered before the free O slot is published (records/msa_sparse_atten_fwd/plan.md).
             txl.ptx.tcgen05.fence__before_thread_sync()
 """), 'W-tcgen'),
     # Warp 15's setmaxnreg ungated: alone in its warpgroup in a CTA past the work list.
-    "ungated_idle_setmaxnreg": Fault("""            # warp of the warpgroup to execute setmaxnreg (plan.md).
+    "ungated_idle_setmaxnreg": Fault("""            # warp of the warpgroup to execute setmaxnreg (records/msa_sparse_atten_fwd/plan.md).
             with txl.if_(cta_valid_work != 0), txl.then_():
                 txl.ptx.setmaxnreg.dec.sync.aligned.u32(txl.uint32(NUM_REGS_OTHER))
-""", """            # warp of the warpgroup to execute setmaxnreg (plan.md).
+""", """            # warp of the warpgroup to execute setmaxnreg (records/msa_sparse_atten_fwd/plan.md).
             txl.ptx.setmaxnreg.dec.sync.aligned.u32(txl.uint32(NUM_REGS_OTHER))
 """, {_TMA: _ERROR, _G2: _ERROR}),
     # ---- the declarations ----
@@ -316,7 +300,7 @@ class MsaSparseAttenFwd(Example):
     cost = _COST_CASES
     bench = tuple(original.BENCH_CONFIGS)
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md, differences 1-3).
+    # The original's defects the checker found (the port repairs them; records/msa_sparse_atten_fwd/plan.md, differences 1-3).
     defects = (
         Defect("no tcgen05.fence::after_thread_sync after the waits that hand over S, P and O", kind="tcgen05",
                ptx="9.7.17.6.4", control="no_s_full_fence"),
@@ -408,72 +392,6 @@ class MsaSparseAttenFwd(Example):
         if temperature is not None:
             args["lse_temperature_partial"] = np.zeros(shape, np.float32)
         return args
-
-    def gpu_inputs(self, config):
-        """A frontier runs its checker inputs (the same work records, lengths and data); a benchmark row runs the
-        original's data preparation, with the work records' KV block completed."""
-        import os
-
-        from tirx_kernels.runner import PREPARE_NUM_SMS_ENV
-
-        if config["label"] in {c["label"] for c in self.CHECKER_CASES + self.PRESSURE_CASES}:
-            return {"frontier": self.checker_inputs(config)}
-        previous = os.environ.get(PREPARE_NUM_SMS_ENV)
-        os.environ[PREPARE_NUM_SMS_ENV] = str(config.get("sms", 148))
-        try:
-            data = original.prepare_data(**_config(config))
-        finally:
-            if previous is None:
-                os.environ.pop(PREPARE_NUM_SMS_ENV)
-            else:
-                os.environ[PREPARE_NUM_SMS_ENV] = previous
-        complete_kv_blocks(data["csr"])
-        return data
-
-    def gpu_launch(self, config, data):
-        from mvtools import compare
-
-        import torch
-
-        if "frontier" in data:
-            return _frontier_launch(config, data["frontier"])
-        # Every byte set: the slots the schedule leaves unwritten compare too.
-        outputs = original.make_outputs(data)
-        for tensor in outputs.values():
-            tensor.view(torch.uint8).fill_(0xA5)
-        return compare.Launch(original.tirx_args(data, outputs), outputs, keep=(data, outputs))
-
-
-_OUTPUTS = ("o_partial", "lse_partial", "lse_temperature_partial")
-_TORCH = {np.dtype(ml_dtypes.bfloat16): "bfloat16", np.dtype(np.float16): "float16", np.dtype(np.float32): "float32",
-          np.dtype(np.int32): "int32", np.dtype(np.uint8): "uint8"}
-
-
-def _frontier_launch(config, args):
-    """One launch on the frontier's checker inputs, in the kernel's parameter order; outputs fresh, every byte 0xA5."""
-    import torch
-
-    from mvtools import compare
-
-    def device(array):
-        array = np.ascontiguousarray(array)
-        raw = torch.from_numpy(array.reshape(-1).view(np.uint8).copy()).cuda()
-        return raw.view(getattr(torch, _TORCH[array.dtype])).reshape(array.shape)
-
-    names = ["k", "v", "k2q_q_indices", "k2q_qsplit_indices", "k2q_row_ptr", "scheduler_metadata", "work_count",
-             "o_partial", "lse_partial"]
-    names += ["lse_temperature_partial"] if config["temperature"] is not None else []
-    names += ["q_flat"] + (["page_table"] if config["paged"] else []) + (["seqused_k"] if config["seqused"] else [])
-    names += ["cu_seqlens_q", "cu_seqlens_k"]
-    scalars = ["softmax_scale_log2", "lse_temperature_scale_log2", "lse_temperature_inv_scale", "num_kv_blocks",
-               "num_heads_kv", "seq_len_q", "work_capacity", "total_k", "total_q", "head_q", "nnz", "total_rows",
-               "num_batches", "topk"]
-    tensors = {name: device(args[name]) for name in names}
-    outputs = {name: tensors[name] for name in _OUTPUTS if name in tensors}
-    for tensor in outputs.values():
-        tensor.view(torch.uint8).fill_(0xA5)
-    values = tuple(tensors[n] for n in names) + tuple(args[n].item() for n in scalars)
-    return compare.Launch(values, outputs, keep=(tensors,))
 
 
 EXAMPLE = MsaSparseAttenFwd()

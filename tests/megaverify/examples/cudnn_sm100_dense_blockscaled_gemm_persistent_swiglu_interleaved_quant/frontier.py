@@ -177,7 +177,7 @@ def _no_call(call, frontiers):
 
 
 _FAULTS = {
-    # ---- the repairs (plan.md, changes 1-4) ----
+    # ---- the repairs (records/cudnn_sm100_dense_blockscaled_gemm_persistent_swiglu_interleaved_quant/plan.md, changes 1-4) ----
     'final_read_wait': Fault(
         '                txl.ptx.cp.async_.bulk.wait_group(0)\n',
         '                txl.ptx.cp.async_.bulk.wait_group.read(0)\n',
@@ -244,7 +244,7 @@ class CudnnSm100DenseBlockscaledGemmPersistentSwigluInterleavedQuant(Example):
     meta = frozenset(["clusters"])
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/cudnn_sm100_dense_blockscaled_gemm_persistent_swiglu_interleaved_quant/plan.md).
     defects = (
         Defect('no tcgen05.wait::ld before accumulator release', kind='async', ptx='9.7.18.6.4.5', control='no_load_wait'),
         Defect('no tcgen05 fence around acc_empty/acc_full handoff', kind='tcgen05', ptx='', control='no_acc_fence'),
@@ -284,26 +284,7 @@ class CudnnSm100DenseBlockscaledGemmPersistentSwigluInterleavedQuant(Example):
     def checker_options(self, case):
         return {}
 
-    def gpu_inputs(self, case):
-        return original.prepare_data(**_config(case))
 
-    def gpu_launch(self, case, values):
-        import torch
-
-        from mvtools import compare
-
-        # Outputs start at 0xA5: a byte the kernel does not write compares unequal.
-        outputs = {name: torch.full_like(values["tirx_" + name]["raw"], 0xA5) for name in ("c", "ab12")}
-        scales = torch.full_like(values["tirx_sfc"].view(torch.uint8).reshape(-1), 0xA5)
-        amax = torch.full_like(values["tirx_amax"], float("-inf"))
-        args = (values["a"]["raw"], values["b"]["raw"], values["sfa"].view(torch.uint8).reshape(-1),
-                values["sfb"].view(torch.uint8).reshape(-1), outputs["c"], outputs["ab12"], amax, scales,
-                values["norm_const"], float(case["alpha"]))
-
-        def reset():
-            amax.fill_(float("-inf"))
-
-        return compare.Launch(args, {**outputs, "amax": amax, "sfc": scales}, reset=reset, keep=values)
 
 
 EXAMPLE = CudnnSm100DenseBlockscaledGemmPersistentSwigluInterleavedQuant()

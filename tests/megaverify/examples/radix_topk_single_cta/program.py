@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""Single-CTA radix top-k (original.py) decomposed into Tasks. plan.md: why.
+"""Single-CTA radix top-k (original.py) decomposed into Tasks. records/radix_topk_single_cta/plan.md: why.
 
 One 1024-thread CTA owns a row. Tasks, one per phase of the source's row loop:
   copy_row (element)        rows no longer than k: each element straight to the outputs

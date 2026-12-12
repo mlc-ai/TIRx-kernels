@@ -4,7 +4,7 @@
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
 """The MoE BF16 grouped GEMM with a fused dGLU backward epilogue (``_moe_grouped_gemm_dglu_dbias/kernel.py``)
-decomposed into tasks and links; see plan.md."""
+decomposed into tasks and links; see records/cudnn_sm100_moe_grouped_gemm_dglu_dbias/plan.md."""
 
 import tirx_kernels.tirx_lite as txl
 from tirx_kernels.runner import cache_backend_config
@@ -512,7 +512,7 @@ def _make_kernel(
             [cta_bit(v, cluster_m_coord, cluster_n_coord) for v in range(atom_thr)]
         )
 
-        # ---- links (plan.md) --------------------------------------------
+        # ---- links (records/cudnn_sm100_moe_grouped_gemm_dglu_dbias/plan.md) --------------------------------------------
         launcher = mk.link()
         info_full = mk.link(mk.contracts.Mbarrier, tile_pipe.full, wait_hint="none")
         info_empty = mk.link(mk.contracts.Mbarrier, tile_pipe.empty, wait_hint="none")
@@ -785,7 +785,7 @@ def _make_kernel(
                 _wait_plain(tile_pipe.empty.ptr_to([info_prod.stage]), info_prod.phase)
                 info_prod.advance()
             if sched == "dynamic" and cluster_size > 1:
-                # The peers' last arrivals on the leader's barrier precede the leader CTA's exit (plan.md, defect 5).
+                # The peers' last arrivals on the leader's barrier precede the leader CTA's exit (records/cudnn_sm100_moe_grouped_gemm_dglu_dbias/plan.md, defect 5).
                 with txl.if_(is_leader_cluster), txl.then_():
                     _wait_plain(sched_pipe.empty.ptr_to([0]), sched_prod.phase)
 
@@ -870,7 +870,7 @@ def _make_kernel(
                     # which this kernel has no counterpart for.
                     b_desc = named["workspace"].ptr_to([txl.int32(128) * tile_expert])
                     # The helper wrote this image with generic stores; the tensormap proxy is not acquired at
-                    # kernel start (PTX 8.9.4): the issuing lanes acquire it (plan.md, defect 3).
+                    # kernel start (PTX 8.9.4): the issuing lanes acquire it (records/cudnn_sm100_moe_grouped_gemm_dglu_dbias/plan.md, defect 3).
                     txl.ptx["fence.proxy.tensormap::generic.acquire.gpu"](b_desc)
 
                 counter = txl.local_scalar("int32", init=txl.int32(0))
@@ -1731,7 +1731,7 @@ def _make_kernel(
                   # where the accumulator lives -- hence its `4 * atom_thr`
                   # arrivals. Releasing locally leaves the leader's MMA waiting on
                   # a stage nobody frees.
-                  # Every lane waits for its own TMEM loads and fences them before the warp's arrival (plan.md,
+                  # Every lane waits for its own TMEM loads and fences them before the warp's arrival (records/cudnn_sm100_moe_grouped_gemm_dglu_dbias/plan.md,
                   # defect 1).
                   txl.ptx.tcgen05.wait__ld.sync.aligned()
                   txl.ptx.tcgen05.fence__before_thread_sync()

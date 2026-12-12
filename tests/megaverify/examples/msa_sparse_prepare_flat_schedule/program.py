@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0 AND MIT
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""MSA sparse-attention flat-schedule preparation decomposed into Tasks; see plan.md."""
+"""MSA sparse-attention flat-schedule preparation decomposed into Tasks; see records/msa_sparse_prepare_flat_schedule/plan.md."""
 
 import tirx_kernels.tirx_lite as txl
 

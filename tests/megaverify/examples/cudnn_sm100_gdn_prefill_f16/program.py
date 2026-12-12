@@ -4,7 +4,7 @@
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
 """cuDNN SM100 GDN FP16/BF16 prefill: the original's prologue and persistent main kernel, their synchronization
-declared as tasks and links (plan.md). Helpers, constants and the host code are the original's."""
+declared as tasks and links (records/cudnn_sm100_gdn_prefill_f16/plan.md). Helpers, constants and the host code are the original's."""
 
 import tirx_kernels.tirx_lite as txl
 from tirx_kernels.runner import resolve_backend_config
@@ -109,7 +109,7 @@ from tirx_kernels.ported.cudnn.linear_attention.gdn_prefill_f16 import (
 )
 
 # The source's barrier words that carry a handoff, by byte offset: (offset, stages). TMEM_DONE and the scheduler
-# ring stay raw (plan.md).
+# ring stay raw (records/cudnn_sm100_gdn_prefill_f16/plan.md).
 _LINKED = {
     "kq_ready": _BAR_KQ_READY, "kq_done": _BAR_KQ_DONE, "v_ready": _BAR_V_READY, "v_done": _BAR_V_DONE,
     "gate_ready": _BAR_GATE_READY, "gate_done": _BAR_GATE_DONE, "beta_ready": _BAR_BETA_READY,
@@ -547,7 +547,7 @@ def _make_main(
                                 _barrier_ptr(arena, offset, stage), txl.uint32(count)
                             )
 
-        # ---- links (plan.md): each on the source's barrier word, as the source waits ------------------------
+        # ---- links (records/cudnn_sm100_gdn_prefill_f16/plan.md): each on the source's barrier word, as the source waits ------------------------
         depths = {"kq_ready": kq_stages, "kq_done": kq_stages, "v_ready": 2, "v_done": 2, "gate_ready": 3,
                   "gate_done": 3, "beta_ready": 3, "beta_done": 3, "cg0_acc_ready": 2, "cg0_acc_done": 2,
                   "t_inv_ready": 3, "t_inv_done": 3, "a_ready": 3, "a_done": 3}
@@ -632,7 +632,7 @@ def _make_main(
             if dynamic_scheduler:
                 _wait_barrier(arena, _BAR_SCHED_READY, sched_ps.stage, sched_ps.phase)
                 txl.ptx.ld.shared.s32(tile, arena.ptr_to([_SCHED_BASE + sched_ps.stage * 4]))
-                # Every lane read the ticket: joined before the elected lane releases the slot (plan.md, change 7).
+                # Every lane read the ticket: joined before the elected lane releases the slot (records/cudnn_sm100_gdn_prefill_f16/plan.md, change 7).
                 txl.cuda.warp_sync()
                 with txl.if_(_elected()), txl.then_():
                     _arrive_barrier(arena, _BAR_SCHED_DONE, sched_ps.stage)
@@ -855,7 +855,7 @@ def _make_main(
                                     ),
                                     [packs[frag * 4 + j] for j in range(4)],
                                 )
-                        # The other half releases this stage after the inverse's barriers (plan.md, change 2).
+                        # The other half releases this stage after the inverse's barriers (records/cudnn_sm100_gdn_prefill_f16/plan.md, change 2).
                         txl.ptx.tcgen05.wait__ld.sync.aligned()
                         txl.ptx.tcgen05.fence__before_thread_sync()
 
@@ -965,7 +965,7 @@ def _make_main(
                     my_a_idx = txl.if_then_else(pair_half == 1, a0_idx, a1_idx)
                     my_a_phase = txl.if_then_else(pair_half == 1, a0_phase, a1_phase)
                     with txl.if_(do_a), txl.then_():
-                        # The other half observed this stage's commit; the barriers relay it (plan.md, change 2).
+                        # The other half observed this stage's commit; the barriers relay it (records/cudnn_sm100_gdn_prefill_f16/plan.md, change 2).
                         txl.ptx.tcgen05.fence__after_thread_sync()
                         a_vec0 = txl.alloc_local((32,), "float32")
                         a_vec1 = txl.alloc_local((32,), "float32")
@@ -1074,7 +1074,7 @@ def _make_main(
                 mk.give(links["state_scale_done"], 0, at=(0,), owns=())
 
             def consume_state_scale_done():
-                """Wait the previous STATE_SCALE_DONE generation (plan.md, change 6): CG1's arrive that precedes the
+                """Wait the previous STATE_SCALE_DONE generation (records/cudnn_sm100_gdn_prefill_f16/plan.md, change 6): CG1's arrive that precedes the
                 STATE_ACC_READY phase just waited (the wait follows that take; with as many STATE_ACC_READY waits
                 as arrives, its parity is ``state_ps``'s). Already complete; the next arrive follows it."""
                 mk.take(links["state_scale_done"], 0, at=(0, state_ps.phase), owns=())
@@ -1464,7 +1464,7 @@ def _make_main(
                             )
                         txl.ptx.tcgen05.wait__st.sync.aligned()
                         txl.ptx.tcgen05.wait__ld.sync.aligned()
-                        # The V stage's ldmatrix reads before the next TMA load rewrites it after V_DONE (plan.md,
+                        # The V stage's ldmatrix reads before the next TMA load rewrites it after V_DONE (records/cudnn_sm100_gdn_prefill_f16/plan.md,
                         # change 4): here no memory access of the lane is pending.
                         txl.ptx.fence.proxy.async_.shared__cta()
                         txl.ptx.tcgen05.fence__before_thread_sync()
@@ -1630,7 +1630,7 @@ def _make_main(
                         txl.ptx.fence.proxy.async_.shared__cta()
                         mk.give(links["o_stg_ready"], 0, at=(0,), owns=o_staging())
                         # The lanes' QSTATE loads completed (the wait above); fenced before the return to the launch,
-                        # which the next chunk's give of QSTATE follows (plan.md, change 5).
+                        # which the next chunk's give of QSTATE follows (records/cudnn_sm100_gdn_prefill_f16/plan.md, change 5).
                         txl.ptx.tcgen05.fence__before_thread_sync()
                         mk.give(launcher, tile, owns=held(False))
                         task.__exit__(None, None, None)
@@ -1774,7 +1774,7 @@ def _make_main(
                                     )
                 sched_consume(sched_ps, tile)
             # CG1's observations of the MMA warp's commits, and its own TMEM loads, before the deallocation
-            # (plan.md, change 3).
+            # (records/cudnn_sm100_gdn_prefill_f16/plan.md, change 3).
             txl.ptx.tcgen05.fence__before_thread_sync()
             _arrive_barrier(arena, _BAR_TMEM_DONE, 0)
             _wait_barrier(arena, _BAR_O_STG_DONE, 0, o_ps.phase)
@@ -1972,7 +1972,7 @@ def _make_main(
             sched_ps = txl.PipelineState(2, phase=0)
             leader = tcgen_leader
             tile = txl.local_scalar("int32", init=txl.cta_id())
-            # STATE_SCALE_DONE's generations CG1 completes in the rows so far (plan.md, change 8).
+            # STATE_SCALE_DONE's generations CG1 completes in the rows so far (records/cudnn_sm100_gdn_prefill_f16/plan.md, change 8).
             scale_generations = txl.local_scalar("int32", init=txl.int32(0))
 
             def fused_kk_qk(same_operand, chunk):

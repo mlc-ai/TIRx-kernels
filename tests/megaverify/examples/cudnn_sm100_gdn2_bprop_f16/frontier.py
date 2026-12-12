@@ -30,7 +30,7 @@ def _config(case):
 
 _CUSTOM = (
     # one CTA: rows of 4, 4, 0, 0, 3, 3 chunks (every ring wraps and is reused across rows; two empty rows after a row
-    # with chunks, plan.md change 7), d_initial_state
+    # with chunks, records/cudnn_sm100_gdn2_bprop_f16/plan.md change 7), d_initial_state
     dict(label="ring_wrap_one_cta", seq_lens=(49, 0, 33), heads=2, num_sms=1, use_dstate0=True),
     # the dynamic ticket on one CTA with every state option (the dstate seed, the initial state): all 18 rows (9 of no
     # chunks, after the rows with chunks) and 18 chunks on it, the eight-slot ticket ring reused
@@ -115,21 +115,21 @@ def _no_take_fence(link, frontiers):
 
 
 _FAULTS = {
-    # ---- the repairs and port differences undone (plan.md); the original's own synchronization removed ----
-    'state_tma_proxy_fence': _without('                        # CG0 read STATE with ld.shared; the TMA rewrites it (plan.md, change 3).\n                        txl.ptx.fence.proxy.async_.shared__cta()\n',
-        (_F1,), new='                        # CG0 read STATE with ld.shared; the TMA rewrites it (plan.md, change 3).\n'),
-    'qk_raw_ready_tcgen_fence': warned(_without('                    # The raw Q/K stores completed (wait above) (plan.md, change 1).\n                    txl.ptx.tcgen05.fence__before_thread_sync()\n',
-        (_F1,), new='                    # The raw Q/K stores completed (wait above) (plan.md, change 1).\n'), 'W-tcgen'),
-    'seed_dstate_inp_tcgen_fence': warned(_without('                        # The seed stores completed (wait above) (plan.md, change 1).\n                        txl.ptx.tcgen05.fence__before_thread_sync()\n',
-        (_F2,), new='                        # The seed stores completed (wait above) (plan.md, change 1).\n'), 'W-tcgen'),
-    'y_inp_tcgen_fence': warned(_without('                    # The K*S loads and the Y stores completed (waits above) (plan.md, change 1).\n                    txl.ptx.tcgen05.fence__before_thread_sync()\n',
-        (_F1,), new='                    # The K*S loads and the Y stores completed (waits above) (plan.md, change 1).\n'), 'W-tcgen'),
-    'dstate0_stored_tcgen_fence': warned(_without('                    # The DSTATE loads completed (waits above) (plan.md, change 1).\n                    txl.ptx.tcgen05.fence__before_thread_sync()\n',
-        (_F1,), new='                    # The DSTATE loads completed (waits above) (plan.md, change 1).\n'), 'W-tcgen'),
-    'sched_warp_sync': _without('                # Every lane read the ticket: joined before the elected lane releases the slot (plan.md, change 4).\n                txl.cuda.warp_sync()\n',
-        (_F5, _F2), new='                # Every lane read the ticket: joined before the elected lane releases the slot (plan.md, change 4).\n'),
-    'dy_share_warp_sync': _without('                    # seed) (plan.md).\n                    txl.cuda.warp_sync()\n',
-        (_F1,), new='                    # seed) (plan.md).\n'),
+    # ---- the repairs and port differences undone (records/cudnn_sm100_gdn2_bprop_f16/plan.md); the original's own synchronization removed ----
+    'state_tma_proxy_fence': _without('                        # CG0 read STATE with ld.shared; the TMA rewrites it (records/cudnn_sm100_gdn2_bprop_f16/plan.md, change 3).\n                        txl.ptx.fence.proxy.async_.shared__cta()\n',
+        (_F1,), new='                        # CG0 read STATE with ld.shared; the TMA rewrites it (records/cudnn_sm100_gdn2_bprop_f16/plan.md, change 3).\n'),
+    'qk_raw_ready_tcgen_fence': warned(_without('                    # The raw Q/K stores completed (wait above) (records/cudnn_sm100_gdn2_bprop_f16/plan.md, change 1).\n                    txl.ptx.tcgen05.fence__before_thread_sync()\n',
+        (_F1,), new='                    # The raw Q/K stores completed (wait above) (records/cudnn_sm100_gdn2_bprop_f16/plan.md, change 1).\n'), 'W-tcgen'),
+    'seed_dstate_inp_tcgen_fence': warned(_without('                        # The seed stores completed (wait above) (records/cudnn_sm100_gdn2_bprop_f16/plan.md, change 1).\n                        txl.ptx.tcgen05.fence__before_thread_sync()\n',
+        (_F2,), new='                        # The seed stores completed (wait above) (records/cudnn_sm100_gdn2_bprop_f16/plan.md, change 1).\n'), 'W-tcgen'),
+    'y_inp_tcgen_fence': warned(_without('                    # The K*S loads and the Y stores completed (waits above) (records/cudnn_sm100_gdn2_bprop_f16/plan.md, change 1).\n                    txl.ptx.tcgen05.fence__before_thread_sync()\n',
+        (_F1,), new='                    # The K*S loads and the Y stores completed (waits above) (records/cudnn_sm100_gdn2_bprop_f16/plan.md, change 1).\n'), 'W-tcgen'),
+    'dstate0_stored_tcgen_fence': warned(_without('                    # The DSTATE loads completed (waits above) (records/cudnn_sm100_gdn2_bprop_f16/plan.md, change 1).\n                    txl.ptx.tcgen05.fence__before_thread_sync()\n',
+        (_F1,), new='                    # The DSTATE loads completed (waits above) (records/cudnn_sm100_gdn2_bprop_f16/plan.md, change 1).\n'), 'W-tcgen'),
+    'sched_warp_sync': _without('                # Every lane read the ticket: joined before the elected lane releases the slot (records/cudnn_sm100_gdn2_bprop_f16/plan.md, change 4).\n                txl.cuda.warp_sync()\n',
+        (_F5, _F2), new='                # Every lane read the ticket: joined before the elected lane releases the slot (records/cudnn_sm100_gdn2_bprop_f16/plan.md, change 4).\n'),
+    'dy_share_warp_sync': _without('                    # seed) (records/cudnn_sm100_gdn2_bprop_f16/plan.md).\n                    txl.cuda.warp_sync()\n',
+        (_F1,), new='                    # seed) (records/cudnn_sm100_gdn2_bprop_f16/plan.md).\n'),
     'no_t_inv_ready_fence': _without('                        tinv_out[3],\n                    )\n                    txl.ptx.fence.proxy.async_.shared__cta()\n',
         (_F1,), new='                        tinv_out[3],\n                    )\n'),
     'no_qk_done_fence': _without('                                    txl.assign(qk1_hi, next_k)\n                    txl.ptx.fence.proxy.async_.shared__cta()\n',
@@ -176,7 +176,7 @@ _FAULTS = {
 _FAULTS["no_give_raw_ready_arm"] = _without(
     '                        mk.give(links[name + "_ready"], raw_stage, at=(raw_stage,), owns=(), completion="target",\n'
     '                                tx=nbytes, pred=tma_leader)\n', (_F1,), new="")
-# The links: one take and one give per (situation, mechanism) (plan.md, Frontiers). Takes: a TMA-filled stage
+# The links: one take and one give per (situation, mechanism) (records/cudnn_sm100_gdn2_bprop_f16/plan.md, Frontiers). Takes: a TMA-filled stage
 # (`q_ready`), a stage a commit frees (`decay_done`) or threads free (`q_done`), a stage threads fill
 # (`t_inv_ready`), TMEM a commit fills (`u_acc_ready`), TMEM threads hand to the TCGEN warp (`y_inp_ready`) or to
 # other threads (`qk_raw_ready`, the four-stage ring). Gives: the TMA arming (above), thread arrivals (`q_done`), a
@@ -225,11 +225,6 @@ class CudnnSm100Gdn2BpropF16(Example):
     # The original's CONFIGS that, with the frontiers, pressure and benchmark rows, take every value of every parameter
     # and every pair of values of the interacting ones (example.covering).
     gpu_only = covering(original.CONFIGS, pairs=_GPU_PAIRS, covered=small + large + pressure + bench, view=_params)
-    # The original never finishes here (KCoral: the request budget; a local B200: 3 of 3 runs over 300 s, the program
-    # 0.3 s): its CG1 arrives DSTATE0_ACC_STORED after each of about 500 rows without chunks per CTA, phases ahead of
-    # the TCGEN warp's parity wait (plan.md, change 7).
-    original_skip = {label: "the original hangs on this configuration (its defect: DSTATE0_ACC_STORED phases ahead, "
-                       "plan.md change 7)" for label in ("over_capacity_direct", "sort_64_rows")}
     faults = _FAULTS
     defects = (
         Defect("no tcgen05.fence::after_thread_sync after the waits that observe a commit or a peer's tcgen05.ld/st",
@@ -331,63 +326,7 @@ class CudnnSm100Gdn2BpropF16(Example):
     def checker_options(self, case):
         return {}
 
-    def gpu_inputs(self, case):
-        """The original's inputs; its own two output sets are dropped (each launch allocates fresh outputs)."""
-        data = original.prepare_data(**_config(case))
-        del data["tirx"], data["source"]
-        return data
 
-    def gpu_launch(self, case, data):
-        """One side's two launches on ``data``'s inputs: fresh outputs (zero-filled, as the original's), their
-        TensorMaps, work tables and descriptor workspace, built by the original's own host code."""
-        import torch
-
-        from mvtools import compare
-
-        config = data["config"]
-        total = data["q"].shape[0]
-        out = original._new_outputs(torch, config, total)
-        maps = original._base_tensor_maps({**data, "tirx": out})
-        work = original._prepare_work_tables(torch, config)["tirx"]
-        owner, workspace = original._aligned_i64(
-            torch, original._TENSOR_MAP_BYTES * original._TENSOR_MAP_ARRAYS * len(config["seq_lens"]) + 128)
-        dummy_i32 = torch.zeros(8, dtype=torch.int32, device="cuda")
-        dummy_a_log = torch.zeros(config["heads"], dtype=torch.float32, device="cuda")
-        dummy_dt_bias = torch.zeros(config["heads"], original._DK, dtype=torch.float32, device="cuda")
-        dummy_f32 = torch.zeros(1, dtype=torch.float32, device="cuda")
-        names = ("q", "k", "v", "gate", "do", "beta", "w")
-        outs = ("dq", "dk", "dv", "dgate", "dw", "dbeta")
-        prologue = (
-            *maps, workspace, data["cu_seqlens"],
-            *(data[name].view(torch.uint8).reshape(-1) for name in names),
-            *(out[name].view(torch.uint8).reshape(-1) for name in outs),
-            data["checkpoints"].view(torch.uint8).reshape(-1),
-            work["staging"].reshape(-1) if work["staging"] is not None else dummy_i32,
-            work["work_count"], work["work_items"].reshape(-1),
-            work["sched_all"] if work["sched_all"] is not None else dummy_i32,
-            len(config["seq_lens"]),
-            *(data[name].stride(0) * data[name].element_size() for name in names),
-            *(out[name].stride(0) * out[name].element_size() for name in outs),
-            data["checkpoints"].stride(0) * data["checkpoints"].element_size(),
-            original._BT,
-        )
-        sched_ctr = work["sched_ctr"] if work["sched_ctr"] is not None else dummy_i32
-        main = (
-            workspace, len(config["seq_lens"]),
-            data["a_log"] if data["a_log"] is not None else dummy_a_log,
-            data["dt_bias"].reshape(-1) if data["dt_bias"] is not None else dummy_dt_bias.reshape(-1),
-            data["cu_seqlens"], out["dgate"].reshape(-1),
-            out.get("d_initial_state", dummy_f32).reshape(-1),
-            data["d_final_state"].reshape(-1) if data["d_final_state"] is not None else dummy_f32,
-            work["work_items"].reshape(-1), work["work_count"], sched_ctr, config["scale"],
-        )
-
-        def reset():
-            # The dynamic ticket counts from zero in every launch (the original's host code allocates it zeroed).
-            sched_ctr.zero_()
-
-        return compare.Launch((prologue, main), out, reset=reset,
-                              keep=(maps, owner, work, dummy_i32, dummy_a_log, dummy_dt_bias, dummy_f32))
 
 
 EXAMPLE = CudnnSm100Gdn2BpropF16()

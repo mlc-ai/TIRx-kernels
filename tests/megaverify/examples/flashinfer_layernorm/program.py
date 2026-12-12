@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""FlashInfer LayerNorm (original.py) decomposed into tasks; see plan.md."""
+"""FlashInfer LayerNorm (original.py) decomposed into tasks; see records/flashinfer_layernorm/plan.md."""
 
 from typing import Any
 

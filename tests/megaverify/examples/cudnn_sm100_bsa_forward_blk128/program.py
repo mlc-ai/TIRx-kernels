@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""cuDNN SM100 blk128 block-sparse attention forward decomposed into Tasks; see plan.md."""
+"""cuDNN SM100 blk128 block-sparse attention forward decomposed into Tasks; see records/cudnn_sm100_bsa_forward_blk128/plan.md."""
 
 import tirx_kernels.tirx_lite as txl
 
@@ -336,7 +336,7 @@ def _make_kernel(*, backend_config=None, **config):
         txl.ptx.fence.mbarrier_init.release.cluster()
         txl.cuda.cta_sync()
         txl.cuda.cta_sync()
-        # Each role works in its own Tasks; they meet only through these links (plan.md).
+        # Each role works in its own Tasks; they meet only through these links (records/cudnn_sm100_bsa_forward_blk128/plan.md).
         launcher = mk.link()
         for bar in (q_full, q_empty, kv_full, kv_empty, clc_full, clc_empty, spo_full, spo_empty, plast_full,
                     oacc_full, stats_empty, oepi_full, oepi_empty):
@@ -349,7 +349,7 @@ def _make_kernel(*, backend_config=None, **config):
         clc_full_link = mk.link(mk.contracts.Mbarrier, clc_full, remote=0)
         clc_empty_link = mk.link(mk.contracts.Mbarrier, clc_empty, remote=0)
         mk.give(clc_empty_link, 0, at=(0, 1), completion="init", owns=W(clc_response[:]))
-        # The score commit also carries O[s] once a PV preceded it (plan.md).
+        # The score commit also carries O[s] once a PV preceded it (records/cudnn_sm100_bsa_forward_blk128/plan.md).
         score_full_link = mk.link(mk.contracts.Mbarrier, spo_full)
         p_first_link = mk.link(mk.contracts.Mbarrier, spo_empty)
         p_last_link = mk.link(mk.contracts.Mbarrier, plast_full)
@@ -461,7 +461,7 @@ def _make_kernel(*, backend_config=None, **config):
 
         with r_idle:
             clc_producer_phase = txl.local_scalar("int32", init=1)
-            # Warp 15 writes the response and reads it: two Tiles a round (plan.md).
+            # Warp 15 writes the response and reads it: two Tiles a round (records/cudnn_sm100_bsa_forward_blk128/plan.md).
             rnd = txl.local_scalar("int32", init=0)
             with txl.while_(work_valid != 0):
                 with mk.task("clc_request", rnd):
@@ -471,7 +471,7 @@ def _make_kernel(*, backend_config=None, **config):
                             "clusterlaunchcontrol.try_cancel.async.shared::cta"
                             ".mbarrier::complete_tx::bytes.multicast::cluster::all.b128"
                         ](txl.address_of(clc_response[0]), txl.address_of(clc_full.buf[0]))
-                        # Port: the source arms clc_full before its try_cancel (plan.md).
+                        # Port: the source arms clc_full before its try_cancel (records/cudnn_sm100_bsa_forward_blk128/plan.md).
                         mk.give(clc_full_link, 0, at=(0,), completion="target", tx=16, owns=W(clc_response[:]))
                     txl.assign(clc_producer_phase, clc_producer_phase ^ 1)
                 with mk.task("clc_read", rnd):
@@ -515,7 +515,7 @@ def _make_kernel(*, backend_config=None, **config):
                         _TMA_CACHE,
                         pred=tma_leader,
                     )
-                # Port: the source arms kv_full before its copies (plan.md).
+                # Port: the source arms kv_full before its copies (records/cudnn_sm100_bsa_forward_blk128/plan.md).
                 mk.give(kv_full_link, kv_stage, at=(kv_stage,), completion="target", tx=128 * d * 2,
                         pred=tma_leader, owns=kv_slot(kv_stage))
                 if do_advance:
@@ -554,7 +554,7 @@ def _make_kernel(*, backend_config=None, **config):
                                     txl.cuda.cvta_generic_to_shared(q_full.ptr_to([0])),
                                     _TMA_CACHE,
                                 )
-                        # Port: the source arms q_full before its copies (plan.md).
+                        # Port: the source arms q_full before its copies (records/cudnn_sm100_bsa_forward_blk128/plan.md).
                         mk.give(q_full_link, 0, at=(0,), completion="target", tx=128 * d * 2, owns=q_slot())
                     advance_ring(kv_stage, kv_phase)
                     txl.assign(q_producer_phase, q_producer_phase ^ 1)
@@ -581,7 +581,7 @@ def _make_kernel(*, backend_config=None, **config):
             drain.__exit__(None, None, None)
 
         with r_mma:
-            # TMEM is allocated, published and deallocated outside the roles' Tasks (plan.md).
+            # TMEM is allocated, published and deallocated outside the roles' Tasks (records/cudnn_sm100_bsa_forward_blk128/plan.md).
             txl.ptx[_TMEM_ALLOC](txl.address_of(tmem_mailbox[0]), txl.uint32(_TMEM_COLS))
             txl.ptx.bar.sync(txl.uint32(2), txl.uint32(416))
             tmem_base = txl.local_scalar("uint32", init=txl.uint32(0))
@@ -692,7 +692,7 @@ def _make_kernel(*, backend_config=None, **config):
                             )
                             issue_qk(score_stage, kv_stage)
                             with txl.if_(txl.cuda.elect_sync()), txl.then_():
-                                # The commit also covers the PV before it: O travels with S (plan.md).
+                                # The commit also covers the PV before it: O travels with S (records/cudnn_sm100_bsa_forward_blk128/plan.md).
                                 mk.give(score_full_link, score_stage, at=(score_stage,), completion="tcgen05",
                                         owns=s_cols(score_stage) + output(score_stage))
                             if score_stage == 0:
@@ -811,7 +811,7 @@ def _make_kernel(*, backend_config=None, **config):
                     work_groups = block_iter_count // 2
 
                     def consume_score(logical, first):
-                        # The score commit carries O once a PV preceded it (plan.md).
+                        # The score commit carries O once a PV preceded it (records/cudnn_sm100_bsa_forward_blk128/plan.md).
                         carried = () if first else output(score_stage, local_warp)
                         mk.take(score_full_link, score_stage, at=(score_stage, score_phase),
                                 owns=s_cols(score_stage, local_warp) + carried)
@@ -920,7 +920,7 @@ def _make_kernel(*, backend_config=None, **config):
                                         owns=p_head(score_stage, local_warp))
                                 if d != 64:
                                     # Port: the source adds the sign bit of this arrive's state (a zero) to the
-                                    # maximum; a link's arrive returns no state (plan.md).
+                                    # maximum; a link's arrive returns no state (records/cudnn_sm100_bsa_forward_blk128/plan.md).
                                     last_negative_max = txl.local_scalar("float32", init=negative_max)
                                     with txl.unroll(16) as pair:
                                         base = 96 + pair * 2
@@ -975,7 +975,7 @@ def _make_kernel(*, backend_config=None, **config):
             corr_warp = warp - 8
             correction = mk.task("correction", cta_index)
             correction.__enter__()
-            # The accumulators, which the first spo_empty arrivals give the MMA (plan.md).
+            # The accumulators, which the first spo_empty arrivals give the MMA (records/cudnn_sm100_bsa_forward_blk128/plan.md).
             mk.take(launcher, -1 - 8 * cta_index - 4, owns=output(0, corr_warp) + output(1, corr_warp)
                     + (R(block_nums[:]),))
             tid128 = tid & 127
@@ -1114,7 +1114,7 @@ def _make_kernel(*, backend_config=None, **config):
                         pair = txl.local_scalar("int32", init=0)
                         with txl.while_(pair < pair_count):
                             for score_stage in range(2):
-                                # O comes with the statistics from the second score on (plan.md).
+                                # O comes with the statistics from the second score on (records/cudnn_sm100_bsa_forward_blk128/plan.md).
                                 mk.take(stats_link, score_stage * 4 + corr_warp, at=(3 + score_stage * 4 + corr_warp,),
                                         owns=stats_cells(score_stage, corr_warp) + output(score_stage, corr_warp))
                                 scale = _ld_shared_f32(stats_smem, score_stage * 128 + tid128)

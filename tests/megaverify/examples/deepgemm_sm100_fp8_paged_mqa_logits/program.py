@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0 AND MIT
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""DeepGEMM SM100 FP8 paged MQA logits decomposed into Tasks; see plan.md."""
+"""DeepGEMM SM100 FP8 paged MQA logits decomposed into Tasks; see records/deepgemm_sm100_fp8_paged_mqa_logits/plan.md."""
 
 from typing import Any
 
@@ -296,7 +296,7 @@ def get_kernel(*, backend_config=None, **kwargs: Any):
         def issue_tma_q(stage_idx, tma_q_atom_idx, phase, reuse=True):
             with txl.if_(txl.cuda.elect_sync() != txl.uint32(0)), txl.then_():
                 if reuse:
-                    # Port: the math threads' generic weight reads before the TMA overwrite (plan.md).
+                    # Port: the math threads' generic weight reads before the TMA overwrite (records/deepgemm_sm100_fp8_paged_mqa_logits/plan.md).
                     txl.ptx.fence.proxy.async_.shared__cta()
                 q_token_idx = atom_to_token_idx_expr(tma_q_atom_idx)
                 tokens = config.batch_size * config.next_n
@@ -587,7 +587,7 @@ def get_kernel(*, backend_config=None, **kwargs: Any):
             mk.take(kv_empty, txl.uint32(base) + kv_state.stage + num_math_warpgroups * num_kv_stages * (kv_state.phase ^ txl.uint32(1)), at=(txl.uint32(base) + kv_state.stage, kv_state.phase ^ txl.uint32(1)),
                     owns=kv_data(group, kv_state.stage))
             with txl.if_(txl.cuda.elect_sync() != txl.uint32(0)), txl.then_():
-                # Port: the math threads' generic scale reads before the TMA overwrite (plan.md).
+                # Port: the math threads' generic scale reads before the TMA overwrite (records/deepgemm_sm100_fp8_paged_mqa_logits/plan.md).
                 txl.ptx.fence.proxy.async_.shared__cta()
                 mk.take(launcher, 0, owns=tuple(
                     own for page in range(num_pages_per_tile) for own in (
@@ -840,7 +840,7 @@ def get_kernel(*, backend_config=None, **kwargs: Any):
                         # so the next MMA can start while the FMA chain and the
                         # store are still running (the original's order).
                         txl.ptx.tcgen05.fence__before_thread_sync()
-                        # Port: every lane's fence is ordered before lane 0's arrive (plan.md).
+                        # Port: every lane's fence is ordered before lane 0's arrive (records/deepgemm_sm100_fp8_paged_mqa_logits/plan.md).
                         txl.cuda.warp_sync()
                         with txl.if_(lane_idx == 0), txl.then_():
                             mk.give(accum_empty, math_wg_u32 * txl.uint32(num_umma_stages) + umma_stage_idx_arg + num_math_warpgroups * num_umma_stages * (umma_state.phase), at=(math_wg_u32 * txl.uint32(num_umma_stages) + umma_stage_idx_arg, umma_state.phase),
@@ -934,7 +934,7 @@ def get_kernel(*, backend_config=None, **kwargs: Any):
                             owns=(accum_data(math_wg_u32, umma_stage), kv_operand(math_wg_u32, kv_stage),
                                   q_read(q_stage, last_query_task(state))))
                     txl.ptx.tcgen05.fence__after_thread_sync()
-                    # Port: the warp's scale reads are ordered before lane 0's arrive (plan.md).
+                    # Port: the warp's scale reads are ordered before lane 0's arrive (records/deepgemm_sm100_fp8_paged_mqa_logits/plan.md).
                     txl.cuda.warp_sync()
                     with txl.if_(lane_idx == 0), txl.then_():
                         mk.give(kv_empty, math_wg_u32 * txl.uint32(num_kv_stages) + kv_stage + num_math_warpgroups * num_kv_stages * (kv_phase), at=(math_wg_u32 * txl.uint32(num_kv_stages) + kv_stage, kv_phase),

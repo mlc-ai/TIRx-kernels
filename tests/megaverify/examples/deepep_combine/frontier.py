@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0 AND MIT
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""DeepEP combine frontiers: one rank (plan.md, Scope).
+"""DeepEP combine frontiers: one rank (records/deepep_combine/plan.md, Scope).
 
 self-peer: the kernel pair at ``world_size = 1``; the peer tables hold the rank's own workspace and window.
 external epilogue: the reduce epilogue alone at ``world_size = 8``, its window an initialized input.
@@ -75,7 +75,7 @@ def _all(labels, verdict="error"):
 _FAULTS = {
     # ---- the repair (the original's defect) ----
     "no_exit_join": Fault(
-        "            # Port: every warp's window writes before thread 0's arrival (plan.md, defect of the original).\n"
+        "            # Port: every warp's window writes before thread 0's arrival (records/deepep_combine/plan.md, defect of the original).\n"
         "            txl.ptx.bar.sync(txl.uint32(0), txl.uint32(NUM_THREADS))\n",
         "", _all(_SELF[:3])),
     # ---- the source's synchronization, one per link ----
@@ -193,7 +193,7 @@ class DeepepCombine(Example):
     bench = _BENCH_CASES
     meta = frozenset(["epi_sms", "received", "external"])
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/deepep_combine/plan.md).
     defects = (
         Defect("exit grid arrival by thread 0 after only a warp join: other warps' window writes unordered",
                kind="sync", ptx="8.7.1", control="no_exit_join"),
@@ -230,36 +230,7 @@ class DeepepCombine(Example):
         targets = {"window": d["window"]} if c["external"] else {"workspace": d["workspace"], "window": d["window"]}
         return {"num_sm": max(c["num_sms"], c["epi_sms"]), "allocations": targets}
 
-    # ---- GPU ----
-    def gpu_inputs(self, c):
-        import torch
 
-        return {k: torch.from_numpy(np.ascontiguousarray(v)).cuda() for k, v in _data(c).items()}
-
-    def gpu_launch(self, c, x):
-        import torch
-
-        from mvtools import compare
-
-        n, received = c["num_tokens"], c["received"]
-        window = x["window"]
-        out_x = torch.zeros(n * OUTPUT_TOKEN_BYTES, dtype=torch.uint8, device="cuda")
-        out_w = torch.zeros(n * NUM_TOPK, dtype=torch.float32, device="cuda")
-        epilogue = (out_x, out_w, x["idx"], window.data_ptr(), received)
-        if c["external"]:
-            return compare.Launch((epilogue,), {"x": out_x, "w": out_w}, keep=x)
-        ws = x["workspace"]
-        peers = (torch.tensor([ws.data_ptr()], dtype=torch.int64, device="cuda"),
-                 torch.tensor([window.data_ptr()], dtype=torch.int64, device="cuda"))
-        combine = (x["x"], x["weights"], x["meta"], x["psum"], *peers, ws.data_ptr(), window.data_ptr(), n, 0)
-
-        def reset():
-            # The barrier words: the NVLink counter and signals, the grid-barrier slots (plan.md, difference 2: the
-            # two programs' exit rounds count differently on one slot).
-            ws[:16].zero_()
-            ws[WS_PORT_SCRATCH:].zero_()
-
-        return compare.Launch((combine, epilogue), {"x": out_x, "w": out_w}, reset=reset, keep=(x, peers))
 
 
 EXAMPLE = DeepepCombine()

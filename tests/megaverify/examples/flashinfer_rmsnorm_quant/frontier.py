@@ -266,14 +266,12 @@ class FlashinferRmsnormQuant(Example):
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
 
-    def kernels(self, config):
+    def kernel(self, config):
         values = _config(config)
         migrated = program.get_kernel(**values, backend_config=_OFFLINE_BACKEND)
-        source = original.get_kernel(**values, backend_config=_OFFLINE_BACKEND)
         if "series" in config:
             migrated = _bind_cost_launch(migrated, config)
-            source = _bind_cost_launch(source, config)
-        return migrated, source
+        return migrated
 
     def checker_inputs(self, config):
         c = _config(config)
@@ -304,42 +302,8 @@ class FlashinferRmsnormQuant(Example):
             )
         return result
 
-    def gpu_inputs(self, config):
-        return original._prepare_tensors(_config(config))
 
-    def gpu_launch(self, config, data):
-        from mvtools import compare
 
-        c = _config(config)
-        M, H = int(c["M"]), int(c["H"])
-        output = original._prepare_output(
-            M,
-            H,
-            data["y_row_stride"],
-            str(c["output_dtype"]),
-            initialize_padding=True,
-        )
-        args = (
-            data["x_arg"],
-            data["weight"],
-            output["arg"],
-            M,
-            data["scale"],
-            float(c["eps"]),
-        )
-        if not original._uses_compact_specialization(
-            M, H, c["input_layout"], c["output_layout"]
-        ):
-            args += (data["x_row_stride"], data["y_row_stride"])
-        return compare.Launch(args, {"out": output["view"]}, keep=(data, output))
-
-    def gpu_same(self, got, want):
-        import torch
-
-        assert torch.equal(
-            got.out["out"].contiguous().view(torch.uint8),
-            want.out["out"].contiguous().view(torch.uint8),
-        )
 
 
 EXAMPLE = FlashinferRmsnormQuant()

@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""FlashInfer QK RMSNorm (original.py) decomposed into tasks; see plan.md."""
+"""FlashInfer QK RMSNorm (original.py) decomposed into tasks; see records/flashinfer_qk_rmsnorm/plan.md."""
 
 from typing import Any
 

@@ -152,7 +152,7 @@ def _no_call(call, frontiers):
 
 
 _FAULTS = {
-    # ---- the repairs (plan.md, changes 1-5) ----
+    # ---- the repairs (records/cudnn_sm100_dense_gemm_persistent_swiglu/plan.md, changes 1-5) ----
     'c_slot_by_subtile': Fault(
         '                        c_stage = txl.bitwise_and((previous_subtiles + subtile) // 2, txl.int32(1))\n',
         '                        c_stage = txl.bitwise_and(previous_subtiles + subtile // 2, txl.int32(1))\n',
@@ -220,7 +220,7 @@ class CudnnSm100DenseGemmPersistentSwiglu(Example):
     meta = frozenset(["clusters"])
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/cudnn_sm100_dense_gemm_persistent_swiglu/plan.md).
     defects = (
         Defect('C staging slot numbered by subtile: slot reused under bulk read', kind='async', ptx='9.7.9.26.1', control='c_slot_by_subtile', upstream='racecheck'),
         Defect('wait_group.read 3 (upstream PipelineTmaStore(num_stages=num_ab12_stage) acquire, read(stages - 1)) leaves staging reads in flight on reuse: each bulk group holds 2 of the 4 AB12 slots and 1 of the 2 C slots', kind='async', ptx='9.7.9.26.1', control='read_wait_3', upstream='racecheck'),
@@ -260,18 +260,7 @@ class CudnnSm100DenseGemmPersistentSwiglu(Example):
     def checker_options(self, case):
         return {}
 
-    def gpu_inputs(self, case):
-        return original.prepare_data(**_config(case))
 
-    def gpu_launch(self, case, values):
-        import torch
-
-        from mvtools import compare
-
-        ab12 = torch.zeros_like(values["tirx_ab12"]["raw"])
-        c = torch.zeros_like(values["tirx_c"]["raw"])
-        args = (values["a"]["raw"], values["b"]["raw"], ab12, c, float(case["alpha"]))
-        return compare.Launch(args, {"ab12": ab12, "c": c}, keep=values)
 
 
 EXAMPLE = CudnnSm100DenseGemmPersistentSwiglu()

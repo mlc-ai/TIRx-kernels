@@ -116,18 +116,7 @@ class FlashinferStableSortTopkByValue(Example):
             indices[:, k // 2:] = -1
         return {"out_idx": indices.reshape(-1), "out_val": values.astype(_HOST[c["dtype"]]).reshape(-1)}
 
-    def gpu_inputs(self, config):
-        return original.prepare_data(**_config(config))
 
-    def gpu_launch(self, config, data):
-        from mvtools import compare
-
-        buffers = original.clone_inputs(data)
-        return compare.Launch(
-            original.build_tirx_args(_config(config), data, buffers),
-            {"indices": buffers["indices"], "values": buffers["values"]},
-            keep=(data, buffers),
-        )
 
 
 EXAMPLE = FlashinferStableSortTopkByValue()

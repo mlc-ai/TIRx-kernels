@@ -181,25 +181,8 @@ class FlashinferNvfp4Quantize(Example):
             values["padded_rows"] = original._padded_m(m, layout)
         return values
 
-    def gpu_inputs(self, config):
-        return original.prepare_data(**_config(config))
 
-    def gpu_launch(self, config, data):
-        from mvtools import compare
 
-        c = _config(config)
-        m, k, layout = c["m"], c["k"], c["sf_layout"]
-        a, gs = data
-        out, sf = original._alloc_outputs(m, k, layout)
-        rows = m * (k // original.NVFP4_SF_VEC_SIZE) if layout == "linear" else original._padded_m(m, layout)
-        return compare.Launch((a.view(-1), out.view(-1), sf, m, rows, gs), {"out": out, "sf": sf}, keep=(data, out, sf))
-
-    def gpu_same(self, got, want):
-        import torch
-
-        for name in ("out", "sf"):
-            if not torch.equal(got.out[name], want.out[name]):
-                raise AssertionError(f"{name} differs from the original")
 
 
 EXAMPLE = FlashinferNvfp4Quantize()

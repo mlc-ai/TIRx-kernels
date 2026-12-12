@@ -104,17 +104,7 @@ class Rmsnorm(Example):
             "batch_size": batch,
         }
 
-    def gpu_inputs(self, config):
-        return original.prepare_data(config["batch"], config["hidden"])
 
-    def gpu_launch(self, config, values):
-        import torch
-
-        from mvtools import compare
-
-        inp, wgt = values
-        out = torch.full_like(inp, float("nan"))
-        return compare.Launch(original._kernel_args(inp, wgt, out), {"out": out})
 
 
 EXAMPLE = Rmsnorm()

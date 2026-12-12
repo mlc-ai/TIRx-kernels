@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0 AND MIT
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""MSA sparse-attention forward split-slot preparation decomposed into Tasks; see plan.md."""
+"""MSA sparse-attention forward split-slot preparation decomposed into Tasks; see records/msa_sparse_prepare_fwd_split_atomic/plan.md."""
 
 import tirx_kernels.tirx_lite as txl
 
@@ -93,7 +93,7 @@ def _kernel(
             st_shared_i32(srow, 2, batch_idx_t0)
 
         # sketch: the only synchronization in the kernel -> :462.
-        # Every thread of the Task reads thread 0's row after it: a barrier inside the Task (plan.md).
+        # Every thread of the Task reads thread 0's row after it: a barrier inside the Task (records/msa_sparse_prepare_fwd_split_atomic/plan.md).
         bar_sync()
 
         # sketch: everyone reads the row back -> :463-465.  `q_count` first: it

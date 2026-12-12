@@ -177,21 +177,21 @@ class FlashAttention4Fp4(Example):
         # ---- change 2 (tcgen05.fence::before_thread_sync before a thread arrival handing Tensor Memory on) ----
         # Softmax returns its scale columns for the other stage's scale copy without the fence after its loads.
         "no_scale_return_fence": warned(Fault(
-            """                # Port: the score loads before the next scale copy overwrites SL[stage] (plan.md).
+            """                # Port: the score loads before the next scale copy overwrites SL[stage] (records/flash_attention4_fp4/plan.md).
                 txl.ptx.tcgen05.fence__before_thread_sync()
 """,
             "",
             {_B: "error"}), "W-tcgen"),
         # Softmax publishes P's parts without the fence after its stores (stores read by the PV).
         "no_p_fence": warned(Fault(
-            """                # Port: the lanes' P stores before the MMA warp reads them (plan.md).
+            """                # Port: the lanes' P stores before the MMA warp reads them (records/flash_attention4_fp4/plan.md).
                 txl.ptx.tcgen05.fence__before_thread_sync()
 """,
             "",
             {_B: "error"}, count=2), "W-tcgen"),
         # The rescale returns O to the next PV without the fence after its accesses.
         "no_rescale_return_fence": warned(Fault(
-            """                        # Port: the lanes' O accesses before the next PV (plan.md).
+            """                        # Port: the lanes' O accesses before the next PV (records/flash_attention4_fp4/plan.md).
                         txl.ptx.tcgen05.fence__before_thread_sync()
 """,
             "",
@@ -207,10 +207,10 @@ class FlashAttention4Fp4(Example):
         # ---- change 3 (tcgen05.fence::after_thread_sync after a wait before tcgen05 accesses) ----
         # The rescale accesses O without the fence after the statistics barrier.
         "no_rescale_fence": warned(Fault(
-            """                            # (plan.md).
+            """                            # (records/flash_attention4_fp4/plan.md).
                             txl.ptx.tcgen05.fence__after_thread_sync()
 """,
-            """                            # (plan.md).
+            """                            # (records/flash_attention4_fp4/plan.md).
 """,
             {_B: "error"}), "W-tcgen"),
         # Softmax loads S after the MMA's commit without the fence after its wait.
@@ -260,10 +260,10 @@ class FlashAttention4Fp4(Example):
         # Softmax publishes P's first part before its stores complete.
         "no_p_wait_st": Fault(
             """                txl.ptx.tcgen05.wait__st.sync.aligned()
-                # Port: the lanes' P stores before the MMA warp reads them (plan.md).
+                # Port: the lanes' P stores before the MMA warp reads them (records/flash_attention4_fp4/plan.md).
                 txl.ptx.tcgen05.fence__before_thread_sync()
                 mk.give(p_first""",
-            """                # Port: the lanes' P stores before the MMA warp reads them (plan.md).
+            """                # Port: the lanes' P stores before the MMA warp reads them (records/flash_attention4_fp4/plan.md).
                 txl.ptx.tcgen05.fence__before_thread_sync()
                 mk.give(p_first""",
             {_B: "error"}),
@@ -304,7 +304,7 @@ class FlashAttention4Fp4(Example):
             """                # P -> TMEM""",
             {_P: "error"}),
     }
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/flash_attention4_fp4/plan.md).
     defects = (
         Defect("no tcgen05.wait::ld before the epilogue returns O and the deallocation", kind="async",
                ptx="9.7.17.6.4.5", control="no_epilogue_wait_ld"),
@@ -337,20 +337,7 @@ class FlashAttention4Fp4(Example):
         scale = np.float32(math.log2(math.e) / math.sqrt(c["head_dim"]))
         return {**dict(zip(names, maps, strict=True)), "softmax_scale_log2": scale}
 
-    def gpu_inputs(self, c):
-        arguments = _arguments(c)
-        arguments.pop("is_causal")
-        return original.prepare_data(**arguments)
 
-    def gpu_launch(self, c, data):
-        from mvtools import compare
-
-        spec = original.Spec(c["qk_format"], c["pv_format"], c["head_dim"], c["is_causal"], c["num_qo_heads"],
-                             c["num_kv_heads"])
-        data["out_tirx"].fill_(float("nan"))
-        maps = original.build_tensor_maps(spec, data, c)
-        scale_log2 = float(data["softmax_scale"] * math.log2(math.e))
-        return compare.Launch((*[m.ptr for m in maps], scale_log2), {"out": data["out_tirx"]}, keep=(data, maps))
 
 
 EXAMPLE = FlashAttention4Fp4()

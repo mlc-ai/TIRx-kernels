@@ -8,6 +8,7 @@ conversions)."""
 
 from __future__ import annotations
 
+import importlib
 import math
 
 import ml_dtypes
@@ -172,7 +173,7 @@ def _drop(before, fence, indent, frontiers=(_RING,)):
 
 
 _FAULTS = {
-    # ---- the repairs (plan.md, changes 2-4): one site per (situation, mechanism) of each change ----
+    # ---- the repairs (records/cudnn_sm100_bsa_backward_blk128/plan.md, changes 2-4): one site per (situation, mechanism) of each change ----
     "mma_no_fence_last_dk": warned(_drop('                mk.take(ds_full_link, ds_cons.stage, at=(ds_cons.stage, ds_cons.phase), owns=(ds_smem,) + dp_cols)',
                                          _AFTER, 16), 'W-tcgen'),
     "compute_no_fence_s": warned(_drop('                mk.take(s_full_link, s_cons.stage, at=(s_cons.stage, s_cons.phase), owns=s_cols)', _AFTER, 16), 'W-tcgen'),
@@ -237,7 +238,7 @@ _FAULTS = {
                     lse_bar""", """                with txl.if_(leader != txl.uint32(0)), txl.then_():
                     lse_bar""", {_RING: _ERROR}),
     # The repair's fence: the bulk copy overwrites the LSE rows the compute warps read in the generic proxy.
-    "no_lse_proxy_fence": Fault("""                    # Port: repair: the compute warps read the previous LSE rows in the generic proxy (plan.md).
+    "no_lse_proxy_fence": Fault("""                    # Port: repair: the compute warps read the previous LSE rows in the generic proxy (records/cudnn_sm100_bsa_backward_blk128/plan.md).
                     txl.ptx.fence.proxy.async_.shared__cta()
 """, "", {_RING: _ERROR}),
     # The reduce warps restage a dQ chunk into the sdQ stage the previous-but-one bulk reduce-add still reads.
@@ -258,6 +259,12 @@ _FAULTS = {
 
 class CudnnSm100BsaBackwardBlk128(Example):
     original, program = original, program
+
+    def gpu_entry(self, case):
+        """The public module, whose run_test the GPU test runs."""
+        return importlib.import_module("tirx_kernels.ported.cudnn.bsa.block_sparse_attention_backward_sm100_blk128")
+    gpu_known = dict.fromkeys(("b2_h2_d64_sq257_skv641_maxkv4_empty_bshd", "convert_dk_b2_h2_d64_sq449_skv300_bshd"),
+                              "the original's run_test fails here too, by the same largest difference (atol 0.03)")
     backend = _OFFLINE_BACKEND
     meta = frozenset(["kernel"])
     small = _SMALL_CASES
@@ -267,7 +274,7 @@ class CudnnSm100BsaBackwardBlk128(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md, changes 2-4). cuDNN Frontend's blk128
+    # The original's defects the checker found (the port repairs them; records/cudnn_sm100_bsa_backward_blk128/plan.md, changes 2-4). cuDNN Frontend's blk128
     # backward (bsa_bwd_sm100.py) has the same code.
     defects = (
         Defect("no tcgen05.fence::after_thread_sync after TMEM handoff synchronization", kind="tcgen05",
@@ -281,12 +288,6 @@ class CudnnSm100BsaBackwardBlk128(Example):
     def get_kernel(self, module, case):
         """The kernel MK checks: one of the pipeline's."""
         return module.get_kernel(**self.arguments(case), backend_config=self.backend)[_KERNELS[case["kernel"]]]
-
-    def gpu_kernels(self, case):
-        """(ours, original): the entry's pipeline of three or five kernels."""
-        args = self.arguments(case)
-        return (self.program.get_kernel(**args, backend_config=self.backend),
-                original.get_kernel(**args, backend_config=self.backend))
 
     def checker_inputs(self, config):
         c = self.arguments(config)
@@ -320,72 +321,8 @@ class CudnnSm100BsaBackwardBlk128(Example):
                 "bucketed_indices": indices.reshape(-1), "workspace": workspace,
                 "edge_stride": np.int64(indices.shape[-1]), "softmax_scale": np.float32(scale)}
 
-    def gpu_inputs(self, config):
-        from tirx_kernels.ported.cudnn.bsa._block_sparse_attention_backward_sm100_blk128 import data
 
-        return data.prepare_data(**self.arguments(config))
 
-    def gpu_launch(self, config, data):
-        """Fresh outputs (and the dK/dV TensorMaps on them) for one launch of the pipeline."""
-        from mvtools import compare
-        from tirx_kernels.ported.cudnn.bsa._block_sparse_attention_backward_sm100_blk128 import data as source_data
-
-        inputs = data["inputs"]
-        state = source_data._new_mutable_state(data["config"])
-        maps = source_data._build_tensor_maps(inputs, state, data["config"])
-        scale = inputs["softmax_scale"]
-        stages = (
-            (inputs["o"].reshape(-1), inputs["do"].reshape(-1), inputs["lse"].reshape(-1), state["workspace"]),
-            (maps["q"].ptr, maps["k"].ptr, maps["v"].ptr, maps["do"].ptr, maps["dv"].ptr, maps["dk"].ptr,
-             state["dk"].reshape(-1), state["dv"].reshape(-1), inputs["bucketed_offsets"].reshape(-1),
-             inputs["bucketed_indices"].reshape(-1), state["workspace"], int(inputs["bucketed_indices"].shape[-1]),
-             scale),
-            (state["workspace"], state["dq"].reshape(-1), scale),
-        )
-        if data["derived"]["num_q_groups"] > 1:
-            stages += ((state["workspace"], state["dk"].reshape(-1), scale),
-                       (state["workspace"], state["dv"].reshape(-1), 1.0))
-        out = {name: state[name] for name in ("workspace_storage", "dq_storage", "dk_storage", "dv_storage")}
-        return compare.Launch(stages, out, keep=(data, state, maps))
-
-    def gpu_same(self, got, want):
-        """Byte for byte, but where the original's own result depends on the order of floating-point additions
-        from several CTAs (plan.md, GPU): dQ (bulk reduce-adds from every KV block's CTA) always, dK and dV with
-        more than one query group (bulk reduce-adds from each group's CTA)."""
-        import torch
-
-        from tirx_kernels.ported.cudnn.bsa._block_sparse_attention_backward_sm100_blk128 import data as source_data
-
-        data, ours, theirs = got.keep[0], got.keep[1], want.keep[1]
-        config = data["config"]
-        ordered = {"dq_acc", "dq"} | ({"dk_acc", "dv_acc", "dk", "dv"} if data["derived"]["num_q_groups"] > 1
-                                      else set())
-
-        def close(name, a, b):
-            a, b = a.float(), b.float()
-            bound = 2.0**-16 * float(b.abs().max())
-            if name in ("dq", "dk", "dv"):
-                bound = bound + 2.0**-7 * b.abs()  # and one bf16 rounding step
-            assert bool(((a - b).abs() <= bound).all()), f"{name}: beyond the original's ordering spread"
-
-        mine, original_fields = (source_data._workspace_fields(ours, config),
-                                 source_data._workspace_fields(theirs, config))
-        for name, b in original_fields.items():
-            a = mine[name]
-            if name in ordered:
-                close(name, a, b)
-            else:
-                assert torch.equal(a.view(torch.uint8), b.view(torch.uint8)), name
-        for storage in ("workspace_storage", "dq_storage", "dk_storage", "dv_storage"):
-            # The red zones around each output, byte for byte.
-            a, b = ours[storage], theirs[storage]
-            for part in (slice(0, 256), slice(-256, None)):
-                assert torch.equal(a[part].view(torch.uint8), b[part].view(torch.uint8)), storage
-        for name in ("dq", "dk", "dv"):
-            if name in ordered:
-                close(name, ours[name], theirs[name])
-            else:
-                assert torch.equal(ours[name].view(torch.uint8), theirs[name].view(torch.uint8)), name
 
 
 EXAMPLE = CudnnSm100BsaBackwardBlk128()

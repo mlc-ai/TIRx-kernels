@@ -85,7 +85,7 @@ _PRESSURE_CASES = tuple(
 
 
 # Upstream checkers on the original:
-# - Racecheck and Synccheck stop at the out-of-bounds probability load (the guard of plan.md) where a cluster's M span
+# - Racecheck and Synccheck stop at the out-of-bounds probability load (the guard of records/cudnn_sm100_dense_blockscaled_gemm_persistent_srelu_quant/plan.md) where a cluster's M span
 #   or a tail tile passes the buffer.
 # - Racecheck asks for review where a CTA reuses an accumulator stage: an epilogue tcgen05.ld and the MMA that
 #   rewrites the stage are ordered only through a register dependency (change 2).
@@ -152,7 +152,7 @@ def _no_call(call, frontiers):
 
 
 _FAULTS = {
-    # ---- the repairs (plan.md, changes 1-4, the probability guard) ----
+    # ---- the repairs (records/cudnn_sm100_dense_blockscaled_gemm_persistent_srelu_quant/plan.md, changes 1-4, the probability guard) ----
     'final_read_wait': Fault(
         '                txl.ptx.cp.async_.bulk.wait_group(0)\n',
         '                txl.ptx.cp.async_.bulk.wait_group.read(0)\n',
@@ -228,7 +228,7 @@ class CudnnSm100DenseBlockscaledGemmPersistentSreluQuant(Example):
     meta = frozenset(["clusters"])
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/cudnn_sm100_dense_blockscaled_gemm_persistent_srelu_quant/plan.md).
     defects = (
         Defect('no tcgen05.wait::ld before returning the accumulator', kind='async', ptx='9.7.18.6.4.5', control='no_load_wait'),
         Defect('no tcgen05 fences around the accumulator handoff', kind='tcgen05', ptx='', control='no_acc_fence'),
@@ -268,24 +268,7 @@ class CudnnSm100DenseBlockscaledGemmPersistentSreluQuant(Example):
     def checker_options(self, case):
         return {}
 
-    def gpu_inputs(self, case):
-        return original.prepare_data(**_config(case))
 
-    def gpu_launch(self, case, values):
-        import torch
-
-        from mvtools import compare
-
-        c = torch.zeros_like(values["tirx_c"]["raw"])
-        d = torch.zeros_like(values["tirx_d"]["raw"])
-        amax = torch.full_like(values["tirx_amax"], float("-inf"))
-        args = (values["a"]["raw"], values["b"]["raw"], values["sfa"].view(torch.uint8).reshape(-1),
-                values["sfb"].view(torch.uint8).reshape(-1), c, d, values["prob"]["raw"], amax, float(case["alpha"]))
-
-        def reset():
-            amax.fill_(float("-inf"))
-
-        return compare.Launch(args, {"c": c, "d": d, "amax": amax}, reset=reset, keep=values)
 
 
 EXAMPLE = CudnnSm100DenseBlockscaledGemmPersistentSreluQuant()

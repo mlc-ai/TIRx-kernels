@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
 """MSA sparse-attention prefill (union route; prep, main and combine of the reverse route) with task and link
-markers; see plan.md.
+markers; see records/msa_prefill_multishape/plan.md.
 
 The device code is the pinned original's five kernel factories (``make_combine_kernel_legacy`` is not reachable
 from ``setup``); constants and helpers come from ``original.py``.
@@ -242,14 +242,14 @@ def make_union_kernel(
         union_ready = txl.MBarrier(smem, 2)
         union_ready.init(32)
         union_free = txl.MBarrier(smem, 2)
-        # Port: with fp8 K/V the expanding warps 8-11 arrive too (plan.md, difference 4).
+        # Port: with fp8 K/V the expanding warps 8-11 arrive too (records/msa_prefill_multishape/plan.md, difference 4).
         union_free.init(256 + 32 + 32 + (128 if kv_fp8 else 0))
 
         txl.ptx.fence.proxy.async_.shared__cta()
         txl.ptx.fence.mbarrier_init.release.cluster()
         txl.cuda.cta_sync()
 
-        # Tasks (plan.md): "load" (warp 13, per task), "xform" (warps 8-11, fp8, per task), "mma" (warp 12),
+        # Tasks (records/msa_prefill_multishape/plan.md): "load" (warp 13, per task), "xform" (warps 8-11, fp8, per task), "mma" (warp 12),
         # "store" (warp 14) and "softmax" (per softmax warp), one per CTA each. Every handoff is a link: the metadata
         # slots, the Q, K/V and staging rings (ids are their stages), and the roles' Tensor Memory and output
         # staging (ids are rounds: block round g of tile i is g * N_TILES + i).
@@ -944,7 +944,7 @@ def make_union_kernel(
                 def gemm_pv_part2(i_q, kv_stage, disabled):
                     mk.take(p_tail_l, gstep_m * N_TILES + i_q, at=(i_q, tmem_epoch.phase),
                             owns=tcols((1 - i_q) * MMA_N + MMA_N // 2 + K_SPLIT // 2, (BLK_N - K_SPLIT) // 2))
-                    # Port: the rest of P came from the softmax's tcgen05.st (plan.md).
+                    # Port: the rest of P came from the softmax's tcgen05.st (records/msa_prefill_multishape/plan.md).
                     txl.ptx.tcgen05.fence__after_thread_sync()
                     for ki in range((BLK_N - K_SPLIT) // MMA_K):
                         with txl.if_(elected()), txl.then_():
@@ -1039,7 +1039,7 @@ def make_union_kernel(
                                     # later the P that PV read).
                                     mk.take(s_free_l, gstep_m * N_TILES + i_q, at=(i_q, gstep_m & 1), owns=tcols(
                                         i_q * MMA_N, txl.Select(txl.And(i_q == 0, n == 0), MMA_N, MMA_N // 2)))
-                                    # Port: S is free once the softmax's tcgen05.ld completed (plan.md).
+                                    # Port: S is free once the softmax's tcgen05.ld completed (records/msa_prefill_multishape/plan.md).
                                     txl.ptx.tcgen05.fence__after_thread_sync()
                                     next_disabled = load_output_lane_mask(slot_m, n + 1, i_q)
                                     gemm_qk(i_q, k_stage, next_disabled, gstep_m + 1)
@@ -1063,7 +1063,7 @@ def make_union_kernel(
                                     tcols((N_TILES + i_q) * MMA_N, txl.Select(n == 0, 0, MMA_N)),
                                     tcols(i_q * MMA_N, txl.Select(n + 1 == n_blocks, MMA_N // 2, 0)),
                                 ))
-                                # Port: P's head and the rescaled (or freed) O came from the softmax (plan.md).
+                                # Port: P's head and the rescaled (or freed) O came from the softmax (records/msa_prefill_multishape/plan.md).
                                 txl.ptx.tcgen05.fence__after_thread_sync()
                                 gemm_pv(i_q, v_stage, acc, current_disabled, n, n_blocks)
                                 if i_q == N_TILES - 1:
@@ -1149,7 +1149,7 @@ def make_union_kernel(
                         with txl.if_(n_blocks_t < 0), txl.then_():
                             txl.assign(running_t, 0)
                         with txl.if_(n_blocks_t > 0), txl.then_():
-                            # Port: the block count back to the slot's reuse (plan.md, difference 4).
+                            # Port: the block count back to the slot's reuse (records/msa_prefill_multishape/plan.md, difference 4).
                             mk.give(union_free_l, slot_t, at=(slot_t,), owns=block_count)
                             with txl.serial(2 * n_blocks_t, unroll=False) as _j:
                                 mk.take(stg_full_l, stg_pipe.stage, at=(stg_pipe.stage, stg_pipe.phase),
@@ -1275,7 +1275,7 @@ def make_union_kernel(
                 )
                 mk.take(s_full_l, gstep_x * N_TILES + wg_id, at=(wg_id, score_epoch.phase),
                         owns=tcols(wg_id * MMA_N, MMA_N, rows))
-                # Port: S was written by the QK the commit tracks (plan.md).
+                # Port: S was written by the QK the commit tracks (records/msa_prefill_multishape/plan.md).
                 txl.ptx.tcgen05.fence__after_thread_sync()
                 with txl.if_(warp_id == 0), txl.then_():
                     txl.cuda.iket.mark("softmax-phase-0")
@@ -1297,7 +1297,7 @@ def make_union_kernel(
                     txl.assign(tile_max[0], row_max_old)
                     reduce_max_128(tile_max, s_chunk, accum=True)
                     txl.assign(tile_max[0], txl.Select(selected != 0, tile_max[0], row_max_old))
-                # Port: the S loads are ordered before S is freed (plan.md).
+                # Port: the S loads are ordered before S is freed (records/msa_prefill_multishape/plan.md).
                 txl.ptx.tcgen05.fence__before_thread_sync()
                 # Lower half to the MMA warp (before the item's last block), upper half to the MMA warp or the other
                 # warpgroup's P.
@@ -1340,7 +1340,7 @@ def make_union_kernel(
                         rescale_token = iket_range("rescale", leader_only=True)
                         mk.take(pv_full_l, (gstep_x - 1) * N_TILES + wg_id, at=(wg_id, (gstep_x + 1) & 1),
                                 owns=tcols(o_cols, MMA_N, rows))
-                        # Port: O was written by the PV the commit tracks (plan.md).
+                        # Port: O was written by the PV the commit tracks (records/msa_prefill_multishape/plan.md).
                         txl.ptx.tcgen05.fence__after_thread_sync()
                         rescale_o_rows(acc_scale)
                         txl.cuda.iket.range_end(rescale_token[0])
@@ -1400,7 +1400,7 @@ def make_union_kernel(
                         ))
                         mk.take(s_free_l, other_round * N_TILES + other, at=(other, other_par),
                                 owns=tcols(p_cols, txl.Select(last_p_reuse, 0, MMA_N // 2), rows))
-                        # Port: P overwrites columns the last PV and the other warpgroup's S loads read (plan.md).
+                        # Port: P overwrites columns the last PV and the other warpgroup's S loads read (records/msa_prefill_multishape/plan.md).
                         txl.ptx.tcgen05.fence__after_thread_sync()
                         for i in range(P_SPLIT_Q):
                             tmem_store(
@@ -1410,7 +1410,7 @@ def make_union_kernel(
                             )
                     if frag_idx == P_SPLIT_Q:
                         txl.ptx.tcgen05.wait__st.sync.aligned()
-                        # Port: P's head and the rescaled O are ordered before they are published (plan.md).
+                        # Port: P's head and the rescaled O are ordered before they are published (records/msa_prefill_multishape/plan.md).
                         txl.ptx.tcgen05.fence__before_thread_sync()
                         mk.give(p_head_l, gstep_x * N_TILES + wg_id, at=(wg_id,), owns=(
                             tcols(p_cols, K_SPLIT // 2, rows),
@@ -1426,7 +1426,7 @@ def make_union_kernel(
                         tmem(((1 - wg_id) * 2 * MMA_N + MMA_N + (P_SPLIT_Q + i) * BLK_N // 4) // 2),
                     )
                 txl.ptx.tcgen05.wait__st.sync.aligned()
-                # Port: the rest of P is ordered before it is published (plan.md).
+                # Port: the rest of P is ordered before it is published (records/msa_prefill_multishape/plan.md).
                 txl.ptx.tcgen05.fence__before_thread_sync()
                 mk.give(p_tail_l, gstep_x * N_TILES + wg_id, at=(wg_id,),
                         owns=tcols(p_cols + K_SPLIT // 2, (BLK_N - K_SPLIT) // 2, rows))
@@ -1490,7 +1490,7 @@ def make_union_kernel(
 
                     epi_wait_token = iket_range("epi-wait-o", leader_only=True)
                     mk.take(o_full_l, it_x * N_TILES + wg_id, at=(wg_id, it_x & 1), owns=tcols(o_cols, MMA_N, rows))
-                    # Port: O was written by the PV the commit tracks (plan.md).
+                    # Port: O was written by the PV the commit tracks (records/msa_prefill_multishape/plan.md).
                     txl.ptx.tcgen05.fence__after_thread_sync()
                     txl.cuda.iket.range_end(epi_wait_token[0])
                     epi_token = iket_range("epi-store", leader_only=True)
@@ -1513,11 +1513,11 @@ def make_union_kernel(
                             EPI_LD,
                         )
                     txl.ptx.tcgen05.wait__ld.sync.aligned()
-                    # Port: the O loads are ordered before O is freed (plan.md).
+                    # Port: the O loads are ordered before O is freed (records/msa_prefill_multishape/plan.md).
                     txl.ptx.tcgen05.fence__before_thread_sync()
                     mk.give(o_empty_l, it_x * N_TILES + wg_id, at=(wg_id,), owns=tcols(o_cols, MMA_N, rows))
                     seq_x = it_x * N_TILES + wg_id
-                    # Repair: the previous tile is staged before this one waits for its store (plan.md, difference
+                    # Repair: the previous tile is staged before this one waits for its store (records/msa_prefill_multishape/plan.md, difference
                     # 5); one parity bit then names one phase of o_smem_free.
                     mk.take(staged_l, seq_x - 1, at=(0, (seq_x + 1) & 1), owns=())
                     mk.take(staging_free_l, seq_x - 1, at=(0, (seq_x + 1) & 1), owns=staging_rows(warp_id))
@@ -1681,7 +1681,7 @@ def make_prep_kernel(
         chunk_begin = chunk * PREP_THREADS
         chunk_end = txl.min(chunk_begin + PREP_THREADS, TOTAL_Q)
 
-        # One Task per CTA, its (chunk, kv head) (plan.md). The done count on plan[2] hands every CTA's cursor
+        # One Task per CTA, its (chunk, kv head) (records/msa_prefill_multishape/plan.md). The done count on plan[2] hands every CTA's cursor
         # increments to the last CTA, which plans the schedule.
         launcher = mk.link()
         done = mk.link(mk.contracts.Counter, plan)
@@ -2044,12 +2044,12 @@ def make_main_kernel(
         txl.ptx.fence.mbarrier_init.release.cluster()
         txl.cuda.cta_sync()
 
-        # Tasks (plan.md): "load" (warp 13, per tile), "gather" (warps 14-15, per tile), "mma" (warp 12), "softmax"
+        # Tasks (records/msa_prefill_multishape/plan.md): "load" (warp 13, per tile), "gather" (warps 14-15, per tile), "mma" (warp 12), "softmax"
         # (both softmax warpgroups), "epilogue" and, with fp8, "convert" (the epilogue warpgroup), one per CTA each.
         # Every handoff is a link; ids are stages and slots. The source's probes stay outside every Task.
         Mbarrier = mk.contracts.Mbarrier
         launcher = mk.link()
-        # The takes spin without a suspend hint, as the source's probes poll (plan.md, difference 6).
+        # The takes spin without a suspend hint, as the source's probes poll (records/msa_prefill_multishape/plan.md, difference 6).
         edges_ready_l = mk.link(Mbarrier, edges_ready, wait_hint="none")
         edges_free_l = mk.link(Mbarrier, edges_free, wait_hint="none")
         q_full_l = mk.link(Mbarrier, q_full, wait_hint="none")
@@ -2554,7 +2554,7 @@ def make_main_kernel(
                                         txl.assign(kvs, kvs + 1)
                                         with txl.if_(kvs == KV_STAGES), txl.then_():
                                             txl.assign(kvs, 0)
-                                        # Port: the stage's take after the source's probe found it free (plan.md).
+                                        # Port: the stage's take after the source's probe found it free (records/msa_prefill_multishape/plan.md).
                                         for s_ in range(KV_STAGES):
                                             with txl.if_(kvs == s_), txl.then_():
                                                 mk.take(kv_empty_l, s_, at=(s_, kv_uses[s_] & 1),
@@ -2611,7 +2611,7 @@ def make_main_kernel(
                     eslot = t_seq & (ESLOTS - 1)
                     wait_edge_slot(eslot, other)
                     with load_task():
-                        # Port: the slot's take after the source's probes found it free (plan.md).
+                        # Port: the slot's take after the source's probes found it free (records/msa_prefill_multishape/plan.md).
                         mk.take(edges_free_l, eslot, at=(eslot, (t_seq // ESLOTS) & 1), owns=edge_slot(eslot, W))
                         pub_tok = iket_range("ld-pub")
                         with txl.if_(txl.And(lane >= 1, lane <= NCP)), txl.then_():
@@ -2708,7 +2708,7 @@ def make_main_kernel(
                 gw = warp_cta - 14
                 t_g = txl.local_scalar("int32", init=0)
                 running_g = txl.local_scalar("int32", init=1)
-                # Port: the tile whose edge slot the gathers took (plan.md).
+                # Port: the tile whose edge slot the gathers took (records/msa_prefill_multishape/plan.md).
                 edges_taken = txl.local_scalar("int32", init=-1)
                 lane_i = txl.cast(lane, "int32")
 
@@ -2729,7 +2729,7 @@ def make_main_kernel(
                     with txl.if_(try_bar_g(edges_ready, eslot, epar) != txl.uint32(0)), txl.then_():
                         with mk.task("gather", t_g):
                             # Port: the slot's take after the source's probe found it published, once per tile
-                            # (a later attempt at the tile probes again; plan.md).
+                            # (a later attempt at the tile probes again; records/msa_prefill_multishape/plan.md).
                             with txl.if_(edges_taken != t_g), txl.then_():
                                 mk.take(edges_ready_l, eslot, at=(eslot, epar), owns=edge_slot(eslot, R))
                                 txl.assign(edges_taken, t_g)
@@ -2742,7 +2742,7 @@ def make_main_kernel(
                                 txl.then_(),
                                 mk.task("gather", t_g),
                             ):
-                                # Port: the Q stage's take after the source's probe found it free (plan.md).
+                                # Port: the Q stage's take after the source's probe found it free (records/msa_prefill_multishape/plan.md).
                                 mk.take(q_empty_l, stage, at=(stage, par), owns=W(q_smem[stage]))
                                 h = ld_shared_i32(meta_ptr(eslot, M_H))
                                 q0_g = ld_shared_i32(meta_ptr(eslot, M_Q0))
@@ -2858,7 +2858,7 @@ def make_main_kernel(
                 stop_seen = txl.local_scalar("int32", init=0)
                 prev_kvs = txl.local_scalar("int32", init=-1)
                 done_m = txl.local_scalar("int32", init=0)
-                # Port: the tile whose edge slot the MMA warp took (plan.md).
+                # Port: the tile whose edge slot the MMA warp took (records/msa_prefill_multishape/plan.md).
                 edges_taken = txl.local_scalar("int32", init=-1)
                 with txl.while_(done_m == 0):
                     progressed = txl.local_scalar("int32", init=0)
@@ -2873,7 +2873,7 @@ def make_main_kernel(
                         ):
                             with mma():
                                 # Port: the slot's take after the source's probe found it published, once per
-                                # tile (a later attempt at the tile probes again; plan.md).
+                                # tile (a later attempt at the tile probes again; records/msa_prefill_multishape/plan.md).
                                 with txl.if_(edges_taken != tq), txl.then_():
                                     mk.take(edges_ready_l, eslot, at=(eslot, (tq // ESLOTS) & 1),
                                             owns=edge_slot(eslot, R))
@@ -2915,7 +2915,7 @@ def make_main_kernel(
                                     with txl.if_(ready != txl.uint32(0)), txl.then_():
                                         with mma():
                                             # Port: the Q stage's, a new block's and the score stage's takes after
-                                            # the source's probes found them loaded and free (plan.md).
+                                            # the source's probes found them loaded and free (records/msa_prefill_multishape/plan.md).
                                             mk.take(q_full_l, stage, at=(stage, par), owns=W(q_smem[stage]))
                                             with txl.if_(new_kv != 0), txl.then_():
                                                 for s_ in range(KV_STAGES):
@@ -2947,11 +2947,11 @@ def make_main_kernel(
                         with txl.if_(pready != txl.uint32(0)), txl.then_():
                             with mma():
                                 # Port: P's and the O stage's takes after the source's probes found them
-                                # published (plan.md).
+                                # published (records/msa_prefill_multishape/plan.md).
                                 mk.take(p_full_l, pstage, at=(pstage, ppar), owns=tcols(pstage * 256, 64))
                                 mk.take(o_empty_l, pstage, at=(pstage, ppar), owns=tcols(pstage * 256 + 128, 128))
                                 # Port: P came from the softmax's tcgen05.st, the free O stage from the epilogue's
-                                # tcgen05.ld (plan.md).
+                                # tcgen05.ld (records/msa_prefill_multishape/plan.md).
                                 txl.ptx.tcgen05.fence__after_thread_sync()
                                 kvs_p = ld_shared_i32(meta_ptr(eslot_p, M_KVS))
                                 rel_p = ld_shared_i32(meta_ptr(eslot_p, M_RELKV))
@@ -3059,7 +3059,7 @@ def make_main_kernel(
 
                     ws_tok = iket_range("sm-wait-s", leader_only=True)
                     mk.take(s_full_l, stage, at=(stage, par), owns=tcols(stage * 256 + 64 * half, 64, lanes))
-                    # Port: S was written by the QK the commit tracks (plan.md).
+                    # Port: S was written by the QK the commit tracks (records/msa_prefill_multishape/plan.md).
                     txl.ptx.tcgen05.fence__after_thread_sync()
                     txl.cuda.iket.range_end(ws_tok[0])
                     sc_tok = iket_range("sm-compute", leader_only=True)
@@ -3068,7 +3068,7 @@ def make_main_kernel(
                     tmem_load(s_half, 0, tmem(stage * 256 + 64 * half), 32)
                     tmem_load(s_half, 32, tmem(stage * 256 + 64 * half + 32), 32)
                     txl.ptx.tcgen05.wait__ld.sync.aligned()
-                    # Port: the S loads are ordered before S is freed (plan.md).
+                    # Port: the S loads are ordered before S is freed (records/msa_prefill_multishape/plan.md).
                     txl.ptx.tcgen05.fence__before_thread_sync()
                     # Half 1's columns back to the MMA warp; half 0's carry P (both halves') and return with it.
                     mk.give(s_empty_l, stage, at=(stage,), owns=() if half == 0 else tcols(stage * 256 + 64, 64, lanes))
@@ -3152,12 +3152,12 @@ def make_main_kernel(
                         txl.ptx.add.rn.ftz.f32x2(sum_acc[i % 4], sum_acc[i % 4], pair_tmp)
                         cast_f32x2_bf16x2(p_half, s_half, idx)
                     mk.take(pv_done_l, stage, at=(stage, par), owns=())
-                    # Port: P overwrites columns the last PV and the other half's S loads read (plan.md).
+                    # Port: P overwrites columns the last PV and the other half's S loads read (records/msa_prefill_multishape/plan.md).
                     txl.ptx.tcgen05.fence__after_thread_sync()
                     for i in range(2):
                         tmem_store(p_half, i * 16, tmem(stage * 256 + 32 * half + i * 16))
                     txl.ptx.tcgen05.wait__st.sync.aligned()
-                    # Port: the P stores are ordered before P is published (plan.md).
+                    # Port: the P stores are ordered before P is published (records/msa_prefill_multishape/plan.md).
                     txl.ptx.tcgen05.fence__before_thread_sync()
                     mk.give(p_full_l, stage, at=(stage,), owns=tcols(stage * 256 + 32 * half, 32, lanes))
                     for step in (2, 1):
@@ -3220,7 +3220,7 @@ def make_main_kernel(
                                 with txl.if_(landed != txl.uint32(0)), txl.then_():
                                     with mk.task("convert", cta_item):
                                         # Port: the block's takes after the source's probes found it issued and
-                                        # landed (plan.md).
+                                        # landed (records/msa_prefill_multishape/plan.md).
                                         mk.take(kv_issued_l, s_, at=(s_, (conv_use // KV_STAGES) & 1),
                                                 owns=kv_ring_stage(s_, 0))
                                         mk.take(kv_tma_l, s_, at=(s_, (conv_use // KV_STAGES) & 1),
@@ -3254,7 +3254,7 @@ def make_main_kernel(
                         )
                         with txl.if_(sr == txl.uint32(0)), txl.then_():
                             txl.cuda.nano_sleep(txl.uint32(64))
-                # The probes stay outside the Task; the slot's take follows them (plan.md).
+                # The probes stay outside the Task; the slot's take follows them (records/msa_prefill_multishape/plan.md).
                 epi_task = mk.task("epilogue", cta_item)
                 epi_task.__enter__()
                 mk.take(stats_ready_l, sslot, at=(sslot, spar), owns=stats_slot(sslot))
@@ -3285,7 +3285,7 @@ def make_main_kernel(
                     ))
                     wo_tok = iket_range("ep-wait-o", leader_only=True)
                     mk.take(o_full_l, stage, at=(stage, par), owns=tcols(stage * 256 + 128, 128, epi_lanes))
-                    # Port: O was written by the PV the commit tracks (plan.md).
+                    # Port: O was written by the PV the commit tracks (records/msa_prefill_multishape/plan.md).
                     txl.ptx.tcgen05.fence__after_thread_sync()
                     txl.cuda.iket.range_end(wo_tok[0])
                     ep_tok = iket_range("ep-store", leader_only=True)
@@ -3304,7 +3304,7 @@ def make_main_kernel(
                             )
                         txl.ptx.tcgen05.wait__ld.sync.aligned()
                         if qtr == 3:
-                            # Port: the O loads are ordered before O is freed (plan.md).
+                            # Port: the O loads are ordered before O is freed (records/msa_prefill_multishape/plan.md).
                             txl.ptx.tcgen05.fence__before_thread_sync()
                             mk.give(o_empty_l, stage, at=(stage,), owns=tcols(stage * 256 + 128, 128, epi_lanes))
                         if compact_s2f6:
@@ -3479,7 +3479,7 @@ def make_combine_kernel(*, total_q, hq, hkv, topk, num_ctas, backend_config=None
             "uint32", init=txl.bitwise_and(txl.lane_id(), txl.uint32(0x18))
         )
 
-        # One Task per CTA (plan.md): each thread reads its row's degree, partials and statistics and writes its
+        # One Task per CTA (records/msa_prefill_multishape/plan.md): each thread reads its row's degree, partials and statistics and writes its
         # eighth of the output row.
         launcher = mk.link()
         combine_task = mk.task("combine", txl.cta_id())
@@ -3636,7 +3636,7 @@ def make_combine_kernel_tma(
         txl.ptx.fence.mbarrier_init.release.cluster()
         txl.cuda.cta_sync()
 
-        # Tasks (plan.md): "combine_copy" (warp 0's elected lane) copies the CTA's partial rows into shared memory
+        # Tasks (records/msa_prefill_multishape/plan.md): "combine_copy" (warp 0's elected lane) copies the CTA's partial rows into shared memory
         # and gives them on part_full; "combine" (every thread) takes them after reading its row's degree and
         # statistics, and writes its eighth of the output row.
         launcher = mk.link()

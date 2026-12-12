@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import shutil
 import tarfile
@@ -85,6 +86,13 @@ def snapshot(extra=None):
     (metadata,) = harness.parent.glob("tirx_harness-*.dist-info")
     shutil.copytree(metadata, stage / metadata.name)
     shutil.copytree(source / "tirx_kernels", stage / "tirx_kernels", ignore=_snapshot_ignore)
+    # tirx_kernels' timer imports tvm_tirx.testing, which imports pytest; the server's environment has none.
+    for module in ("pytest", "_pytest", "pluggy", "iniconfig", "py"):
+        origin = Path(importlib.util.find_spec(module).origin)
+        if origin.name == "__init__.py":
+            shutil.copytree(origin.parent, stage / module, ignore=_snapshot_ignore)
+        else:
+            shutil.copy(origin, stage / origin.name)
     for name, path in (extra or {}).items():
         (stage / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(path, stage / name)

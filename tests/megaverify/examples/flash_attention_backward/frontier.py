@@ -89,9 +89,9 @@ def _swap(old, new, frontiers=(_RING,), count=1):
 
 
 def _port(comment, line):
-    """A repair line of the program (its plan.md comment and the line) removed."""
+    """A repair line of the program (its records/flash_attention_backward/plan.md comment and the line) removed."""
     indent = line[: len(line) - len(line.lstrip())]
-    return _drop(f"{indent}# Port: {comment} (plan.md).\n{line}\n")
+    return _drop(f"{indent}# Port: {comment} (records/flash_attention_backward/plan.md).\n{line}\n")
 
 
 _AFTER = "txl.ptx.tcgen05.fence__after_thread_sync()"
@@ -106,7 +106,7 @@ def _no_take_fence(take):
 
 
 _FAULTS = {
-    # ---- each repair undone (plan.md, changes 1-6) ----
+    # ---- each repair undone (records/flash_attention_backward/plan.md, changes 1-6) ----
     # 1. tcgen05.fence::after_thread_sync after the waits that hand Tensor Memory over.
     "no_fence_after_s_full": _no_take_fence(
         "mk.take(s_full, 0, at=(0, gemm_s_ph.phase), owns=tm(strip_off, strip_off + STRIP_SIZE, rows, None))"),
@@ -191,7 +191,7 @@ class FlashAttentionBackward(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md, changes 1-3, 5, 6). Upstream Racecheck
+    # The original's defects the checker found (the port repairs them; records/flash_attention_backward/plan.md, changes 1-3, 5, 6). Upstream Racecheck
     # and Synccheck report none of them on the original.
     defects = (
         Defect("no tcgen05.fence around the Tensor Memory handoffs", kind="tcgen05", ptx="9.7.17.6.4",
@@ -218,11 +218,6 @@ class FlashAttentionBackward(Example):
                 return original.build_cast_f32_to_f16(b, s, h, d, scale, backend_config=self.backend).func
             return original.get_kernel(**a, backend_config=self.backend)
         return module.get_kernel(case["kernel"], **a, backend_config=self.backend)
-
-    def gpu_kernels(self, case):
-        """(ours, original): the pipeline of three kernels."""
-        return tuple(tuple(self.get_kernel(module, {**case, "kernel": kernel})
-                           for kernel in ("preprocess", "core", "cast")) for module in (self.program, original))
 
     def checker_inputs(self, config):
         c = self.arguments(config)
@@ -255,72 +250,8 @@ class FlashAttentionBackward(Example):
                 "dK_g": values["dK"].reshape(-1), "dV_g": values["dV"].reshape(-1), "dQ_acc_g": dq_acc.reshape(-1),
                 **dict(zip(names, maps, strict=True))}
 
-    def gpu_inputs(self, config):
-        """Saved forward tensors of one attention: random Q, K, V, dO; O and LSE from a float32 reference."""
-        import torch
 
-        c = self.arguments(config)
-        b, s, h, d, causal = c["batch_size"], c["seq_len"], c["num_heads"], 128, c["is_causal"]
-        g = torch.Generator(device="cuda").manual_seed(0)
-        shape = (b, s, h, d)
-        q, k, v = ((torch.randn(shape, generator=g, device="cuda") * 0.5).half() for _ in range(3))
-        dout = (torch.randn(shape, generator=g, device="cuda") * 0.25).half()
-        scale = 1.0 / math.sqrt(d)
-        out = torch.empty_like(q)
-        lse = torch.empty(b, h, s, device="cuda", dtype=torch.float32)
-        mask = torch.ones(s, s, device="cuda", dtype=torch.bool).tril() if causal else None
-        for bi in range(b):
-            for hi in range(h):
-                scores = (q[bi, :, hi].float() @ k[bi, :, hi].float().T) * scale
-                if mask is not None:
-                    scores.masked_fill_(~mask, float("-inf"))
-                lse[bi, hi] = torch.logsumexp(scores, dim=-1)
-                out[bi, :, hi] = (torch.softmax(scores, dim=-1) @ v[bi, :, hi].float()).half()
-                del scores
-        return {"Q": q, "K": k, "V": v, "O": out, "dO": dout, "LSE": lse, "config": c}
 
-    def gpu_launch(self, config, data):
-        """Fresh outputs and workspaces (and the TensorMaps over them) for one launch of the pipeline."""
-        import torch
-
-        from mvtools import compare
-
-        c = data["config"]
-        b, s, h, d = c["batch_size"], c["seq_len"], c["num_heads"], 128
-        state = {"dpsum": torch.empty(b, h, s, dtype=torch.float32, device="cuda"),
-                 "LSE_log2": torch.empty_like(data["LSE"]),
-                 "dQ_acc": torch.empty(b, h, s, d, dtype=torch.float32, device="cuda"),
-                 "dQ": torch.empty_like(data["Q"]), "dK": torch.empty_like(data["K"]),
-                 "dV": torch.empty_like(data["V"])}
-        maps = original.build_tensor_maps(data["Q"], data["K"], data["V"], data["dO"], state["dK"], state["dV"],
-                                          state["dQ_acc"], b, h, s, d)
-        stages = (
-            (data["dO"].view(-1), data["O"].view(-1), data["LSE"].view(-1), state["dpsum"].view(-1),
-             state["LSE_log2"].view(-1), state["dQ_acc"].view(-1)),
-            (data["Q"].view(-1), data["K"].view(-1), data["V"].view(-1), data["dO"].view(-1),
-             state["LSE_log2"].view(-1), state["dpsum"].view(-1), state["dK"].view(-1), state["dV"].view(-1),
-             state["dQ_acc"].view(-1), *(m.ptr for m in maps)),
-            (state["dQ_acc"].view(-1), state["dQ"].view(-1)),
-        )
-        return compare.Launch(stages, dict(state), keep=(data, state, maps))
-
-    def gpu_same(self, got, want):
-        """Byte for byte, but where the original's own result depends on the order of the TMA reduce-adds of the
-        KV tiles' clusters into one dQ row: the dQ accumulator and dQ, with more than one KV tile."""
-        import torch
-
-        c = got.keep[0]["config"]
-        ordered = {"dQ_acc", "dQ"} if c["seq_len"] > 256 else set()
-        for name, w in want.out.items():
-            g = got.out[name]
-            if name in ordered:
-                a, b = g.float(), w.float()
-                bound = 2.0**-16 * float(b.abs().max())
-                if name == "dQ":
-                    bound = bound + 2.0**-9 * b.abs() + 2.0**-24  # and one fp16 step (subnormal included)
-                assert bool(((a - b).abs() <= bound).all()), f"{name}: beyond the original's ordering spread"
-            else:
-                assert torch.equal(g.view(torch.uint8), w.view(torch.uint8)), name
 
 
 EXAMPLE = FlashAttentionBackward()

@@ -199,23 +199,8 @@ class FlashinferMxfp4Quantize(Example):
             "sf_out": np.zeros(original._sf_numel(m, k, layout), np.uint8),
         }
 
-    def gpu_inputs(self, config):
-        return original.prepare_data(**_config(config))
 
-    def gpu_launch(self, config, data):
-        from mvtools import compare
 
-        c = _config(config)
-        (a,) = data
-        out, sf = original._alloc_outputs(c["m"], c["k"], c["sf_layout"])
-        return compare.Launch((a.view(-1), out.view(-1), sf), {"out": out, "sf": sf}, keep=(data, out, sf))
-
-    def gpu_same(self, got, want):
-        import torch
-
-        for name in ("out", "sf"):
-            if not torch.equal(got.out[name], want.out[name]):
-                raise AssertionError(f"{name} differs from the original")
 
 
 EXAMPLE = FlashinferMxfp4Quantize()

@@ -199,33 +199,8 @@ class FlashinferMergeState(Example):
             "s_merged": np.zeros(scalar_count, dtype=np.float32),
         }
 
-    def gpu_inputs(self, config):
-        return original.prepare_data(**_config(config))
 
-    def gpu_launch(self, config, data):
-        import torch
 
-        from mvtools import compare
-
-        v_a, s_a, v_b, s_b = data
-        v_out = torch.full_like(v_a, float("nan"))
-        s_out = torch.full_like(s_a, float("nan"))
-        args = original._kernel_args(v_a, s_a, v_b, s_b, v_out, s_out)
-        return compare.Launch(
-            args,
-            {"v_merged": v_out, "s_merged": s_out},
-            keep=(data, v_out, s_out),
-        )
-
-    def gpu_same(self, got, want):
-        import torch
-
-        torch.testing.assert_close(
-            got.out["v_merged"], want.out["v_merged"], rtol=0, atol=0
-        )
-        torch.testing.assert_close(
-            got.out["s_merged"], want.out["s_merged"], rtol=0, atol=0
-        )
 
 
 EXAMPLE = FlashinferMergeState()

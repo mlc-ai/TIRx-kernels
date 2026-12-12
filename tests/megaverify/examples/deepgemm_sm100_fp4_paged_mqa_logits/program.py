@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0 AND MIT
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""DeepGEMM SM100 FP4 paged MQA logits decomposed into Tasks; see plan.md."""
+"""DeepGEMM SM100 FP4 paged MQA logits decomposed into Tasks; see records/deepgemm_sm100_fp4_paged_mqa_logits/plan.md."""
 
 from typing import Any
 
@@ -459,7 +459,7 @@ def get_kernel(*, backend_config=None, **kwargs: Any):
         def issue_tma_q(stage_idx, tma_q_atom_idx, phase, reuse=True):
             with txl.if_(txl.cuda.elect_sync()), txl.then_():
                 if reuse:
-                    # Port: the math threads' generic weight reads before the TMA overwrite (plan.md).
+                    # Port: the math threads' generic weight reads before the TMA overwrite (records/deepgemm_sm100_fp4_paged_mqa_logits/plan.md).
                     txl.ptx.fence.proxy.async_.shared__cta()
                 q_token_idx = local("uint32", atom_to_token_idx_expr(tma_q_atom_idx))
                 tokens = config.batch_size * config.next_n

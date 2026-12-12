@@ -99,7 +99,7 @@ _FAULTS = {
         "",
         {"bf16_dstate128": {"verdict": "error"}}),
     # The consumers' rendezvous after staging B and C: without it, other warps read B and C before warps 0 and 1
-    # store them (the consumers no longer arrive on full, plan.md).
+    # store them (the consumers no longer arrive on full, records/flashinfer_mamba_ssu_stp_horizontal/plan.md).
     "no_ready_wait": Fault(
         "                mk.take(ready_link, 0, at=(0, 0), owns=(R(s_b[:]), R(s_c[:])))\n",
         "",
@@ -214,20 +214,7 @@ class FlashinferMambaSsuStpHorizontal(Example):
             "pad_slot_id": np.int32(-1),
         }
 
-    def gpu_inputs(self, config):
-        return original.prepare_data(**_config(config))
 
-    def gpu_launch(self, config, data):
-        """The kernel updates the state (through its TensorMap) and the output in place: each launch gets its own
-        copies and a TensorMap over its own state."""
-        from mvtools import compare
-
-        own = dict(data)
-        own["tirx_state_raw"] = data["tirx_state_raw"].clone()
-        own["tirx_output"] = data["tirx_output"].clone()
-        own["tensor_state"] = original._encode_state_tensor_map(own["tirx_state_raw"], data["spec"], data["state_stride"])
-        return compare.Launch(original._tirx_args(own), {"output": own["tirx_output"], "state": own["tirx_state_raw"]},
-                              keep=own)
 
 
 EXAMPLE = FlashinferMambaSsuStpHorizontal()

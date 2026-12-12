@@ -36,7 +36,6 @@ from __future__ import annotations
 
 import numpy as np
 
-from mvtools import compare
 from examples.support import aligned_copy
 
 from examples.example import Defect, Example, Fault, covering, without_after_fence, warned
@@ -153,7 +152,7 @@ def _no_call(call, frontiers, count=1):
 _F1, _F2, _F3, _F4 = "all_rings_wrap", "rank3_tail65", "rank4_ratio4_tail", "rank4_two_cta_persistent"
 _TMA_EMPTY = 'mk.take(boundaries[name,"empty"],'
 _FAULTS = {
-    # ---- the repairs (plan.md): the original's code at one site per (situation, mechanism) ----
+    # ---- the repairs (records/flashinfer_gdn_prefill_sm100/plan.md): the original's code at one site per (situation, mechanism) ----
     "no_v_proxy_fence": _without(
         "                                load_v_frag(vw, s_v[st_v.stage])\n"
         "                                # Repair: the next TMA load of this V stage writes it through the async proxy; each\n"
@@ -238,7 +237,7 @@ class FlashinferGdnPrefillSm100(Example):
     gpu_only = covering(original.CONFIGS, covered=_CHECKER_CASES + _LARGE_CASES + _PRESSURE_CASES + _GPU_BENCH_CASES,
                         view=lambda c: {"heads": (c["hq"], c["hv"]), "seq_lens": tuple(c.get("seq_lens", c.get("lengths")))})
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/flashinfer_gdn_prefill_sm100/plan.md).
     defects = (
         Defect('V stage reused by TMA after ldmatrix reads, no proxy fence', kind='proxy', ptx='9.7.9.26.2', control='no_v_proxy_fence'),
         Defect('CG1 TMEM inputs released/reused without tcgen05.wait::ld', kind='async', ptx='9.7.17.6.4.5', control='no_vks_wait_ld'),
@@ -249,22 +248,19 @@ class FlashinferGdnPrefillSm100(Example):
         values = _config(config)
         return module.make_kernel(values["hq"], values["hv"], backend_config=_OFFLINE_BACKEND).func
 
-    def kernels(self, config):
+    def kernel(self, config):
         values = _config(config)
         hq = values["hq"]
         hv = values["hv"]
         analysis_grid = None
         if "series" in config:
             analysis_grid = min(len(values["lengths"]) * hv, values["num_sms"])
-        return (
-            program.make_kernel(
-                hq,
-                hv,
-                _analysis_grid=analysis_grid,
-                backend_config=_OFFLINE_BACKEND,
-            ).func,
-            original.make_kernel(hq, hv, backend_config=_OFFLINE_BACKEND).func,
-        )
+        return program.make_kernel(
+            hq,
+            hv,
+            _analysis_grid=analysis_grid,
+            backend_config=_OFFLINE_BACKEND,
+        ).func
 
     def checker_inputs(self, config):
         c = _config(config)
@@ -332,27 +328,7 @@ class FlashinferGdnPrefillSm100(Example):
             "scale": np.float32(128**-0.5),
         }
 
-    def gpu_inputs(self, config):
-        """A frontier's lengths are the entry's seq_lens; its SM count shapes the kernel, not the data."""
-        values = {k: v for k, v in _config(config).items() if k != "num_sms"}
-        if "lengths" in values:
-            values["seq_lens"] = values.pop("lengths")
-        return values
 
-    def gpu_launch(self, config, values):
-        data = original.prepare_data(**values)
-        # The entry's num_sms argument (the persistent grid) as the frontier sets it, so the GPU runs the kernel MK
-        # checked; the descriptor workspace is sized for the device's SM count, at least as many.
-        # The original's own configurations (gpu_only, bench) carry no num_sms: the device's, as prepare_data set it.
-        num_sms = int(_config(config).get("num_sms", data["num_sms"]))
-        if num_sms > data["num_sms"]:
-            raise ValueError(f"num_sms {num_sms} exceeds the device's {data['num_sms']}")
-        data["num_sms"] = num_sms
-        return compare.Launch(
-            original._tirx_args(data),
-            {"output": data["o"], "final_state": data["final_state"]},
-            keep=data,
-        )
 
 
 EXAMPLE = FlashinferGdnPrefillSm100()

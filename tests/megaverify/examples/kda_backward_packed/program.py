@@ -3,7 +3,7 @@
 
 """KDA backward for packed sequences (original.py), decomposed into MK tasks and links.
 
-The five kernel factories are the original's bodies with their synchronization declared (plan.md); the host side
+The five kernel factories are the original's bodies with their synchronization declared (records/kda_backward_packed/plan.md); the host side
 (schedules, setup, data, configurations) and the module-level helpers are the original's, imported.
 """
 
@@ -426,17 +426,17 @@ def make_native_mega_kernel(HQ: int, HV: int, static_grid=None, *, backend_confi
         s_work = smem.alloc((ITEM_RING,), "int32", align=16)
         b_work = txl.MBarrier(smem, ITEM_RING)
         b_work.init(1)
-        # Repair (plan.md, Defects): the MMA warp and warps 10-11 free a slot after reading its word; the loader
+        # Repair (records/kda_backward_packed/plan.md, Defects): the MMA warp and warps 10-11 free a slot after reading its word; the loader
         # waits before the next word overwrites it.
         b_work_free = txl.MBarrier(smem, ITEM_RING)
         b_work_free.init(3)
-        # Repair (plan.md, Defects): a dO slot's own release (the dh MMA's commit), which the loader waits two
+        # Repair (records/kda_backward_packed/plan.md, Defects): a dO slot's own release (the dh MMA's commit), which the loader waits two
         # rounds later; dh_done alone could pass a generation before the loader's wait returned (M-gen).
         b_do_free = txl.TCGen05Bar(smem, 2)
         b_do_free.init(1)
         s_ident = smem.alloc((256,), "bfloat16", align=128)
 
-        # ---- MK: links on the source's barriers and flags (plan.md, native megakernel) ----------------------------
+        # ---- MK: links on the source's barriers and flags (records/kda_backward_packed/plan.md, native megakernel) ----------------------------
         launcher = mk.link()
 
         def link(bar):
@@ -745,13 +745,13 @@ def make_native_mega_kernel(HQ: int, HV: int, static_grid=None, *, backend_confi
                 txl.ptx.st.shared.f32(txl.address_of(s_beta[slot, t]), val)
 
         def work_free(slot):
-            """Repair (plan.md): the warp's reads of the slot's word, then lane 0 frees the slot."""
+            """Repair (records/kda_backward_packed/plan.md): the warp's reads of the slot's word, then lane 0 frees the slot."""
             txl.ptx["bar.warp.sync"](txl.uint32(0xFFFFFFFF))
             with txl.if_(txl.lane_id() == txl.int32(0)), txl.then_():
                 b_work_free.arrive(slot)
 
         def work_free_wait(j):
-            """Repair (plan.md): the loader waits until the slot's previous word was read."""
+            """Repair (records/kda_backward_packed/plan.md): the loader waits until the slot's previous word was read."""
             b_work_free.wait(j % txl.int32(ITEM_RING), ((j // txl.int32(ITEM_RING)) & txl.int32(1)) ^ txl.int32(1))
 
         def work_wait(j, free=False):
@@ -2302,7 +2302,7 @@ def make_native_mega_kernel(HQ: int, HV: int, static_grid=None, *, backend_confi
                             txl.address_of(s_dgk[wg, x]),
                             dgk + dgk_k + txl.Select(wg == txl.int32(0), txl.float32(0.0), tot[0]),
                         )
-                        # The partials to the gate gradient, which reads the other warpgroup's (plan.md).
+                        # The partials to the gate gradient, which reads the other warpgroup's (records/kda_backward_packed/plan.md).
                         mk.give(l_dg0, 0, at=(0,), owns=W(s_dgk[0:2, 0:128]))
                         for i in range(30, -1, -1):
                             txl.assign(dgv[i], dgv[i] + dgv[i + 1])
@@ -3909,17 +3909,17 @@ def make_mega_kernel(HQ: int, HV: int, static_grid=None, item_only=False, *, bac
         s_work = smem.alloc((ITEM_RING,), "int32", align=16)
         b_work = txl.MBarrier(smem, ITEM_RING)
         b_work.init(1)
-        # Repair (plan.md, Defects): the MMA warp and warps 10-11 free a slot after reading its word; the loader
+        # Repair (records/kda_backward_packed/plan.md, Defects): the MMA warp and warps 10-11 free a slot after reading its word; the loader
         # waits before the next word overwrites it.
         b_work_free = txl.MBarrier(smem, ITEM_RING)
         b_work_free.init(3)
-        # Repair (plan.md, Defects): a dO slot's own release (the dh MMA's commit), which the loader waits two
+        # Repair (records/kda_backward_packed/plan.md, Defects): a dO slot's own release (the dh MMA's commit), which the loader waits two
         # rounds later; dh_done alone could pass a generation before the loader's wait returned (M-gen).
         b_do_free = txl.TCGen05Bar(smem, 2)
         b_do_free.init(1)
         s_ident = smem.alloc((256,), "bfloat16", align=128)
 
-        # ---- MK: links on the source's barriers and flags (plan.md, native megakernel) ----------------------------
+        # ---- MK: links on the source's barriers and flags (records/kda_backward_packed/plan.md, native megakernel) ----------------------------
 
         def link(bar):
             return mk.link(mk.contracts.Mbarrier, bar)
@@ -4258,13 +4258,13 @@ def make_mega_kernel(HQ: int, HV: int, static_grid=None, item_only=False, *, bac
                 txl.ptx.st.shared.f32(txl.address_of(s_beta[slot, t]), val)
 
         def work_free(slot):
-            """Repair (plan.md): the warp's reads of the slot's word, then lane 0 frees the slot."""
+            """Repair (records/kda_backward_packed/plan.md): the warp's reads of the slot's word, then lane 0 frees the slot."""
             txl.ptx["bar.warp.sync"](txl.uint32(0xFFFFFFFF))
             with txl.if_(txl.lane_id() == txl.int32(0)), txl.then_():
                 b_work_free.arrive(slot)
 
         def work_free_wait(j):
-            """Repair (plan.md): the loader waits until the slot's previous word was read."""
+            """Repair (records/kda_backward_packed/plan.md): the loader waits until the slot's previous word was read."""
             b_work_free.wait(j % txl.int32(ITEM_RING), ((j // txl.int32(ITEM_RING)) & txl.int32(1)) ^ txl.int32(1))
 
         def work_wait(j, free=False):
@@ -6779,7 +6779,7 @@ def make_mega_kernel(HQ: int, HV: int, static_grid=None, item_only=False, *, bac
                             dgk + dgk_k + txl.Select(wg == txl.int32(0), txl.float32(0.0), tot[0]),
                         )
                         # The partials to the gate gradient, which reads the other warpgroup's, with what the next cycle
-                        # takes back from the launch (plan.md).
+                        # takes back from the launch (records/kda_backward_packed/plan.md).
                         mk.give(l_dg0, 0, at=(0,), owns=gate_handoff())
                         for i in range(30, -1, -1):
                             txl.assign(dgv[i], dgv[i] + dgv[i + 1])
@@ -8470,7 +8470,7 @@ def make_native_fused_kernel(
         TM_H, TM_W, TM_U = 0, 128, 192
         TM_KT, TM_VT = 256, 320
 
-        # ---- MK: links on the source's barriers and counter (plan.md, native fused) ----------------------------
+        # ---- MK: links on the source's barriers and counter (records/kda_backward_packed/plan.md, native fused) ----------------------------
         def link(bar):
             return mk.link(mk.contracts.Mbarrier, bar)
 
@@ -10861,7 +10861,7 @@ def make_fused_kernel(
         TM_H, TM_W, TM_U = 0, 128, 192
         TM_KT, TM_VT = 256, 320
 
-        # ---- MK: links on the source's barriers and counter (plan.md, native fused) ----------------------------
+        # ---- MK: links on the source's barriers and counter (records/kda_backward_packed/plan.md, native fused) ----------------------------
         def link(bar):
             return mk.link(mk.contracts.Mbarrier, bar)
 

@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0 AND MIT
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""FlashMLA sparse prefill head128 phase 1 decomposed into Tasks; see plan.md."""
+"""FlashMLA sparse prefill head128 phase 1 decomposed into Tasks; see records/flashmla_sparse_prefill_head128_phase1/plan.md."""
 
 import math
 from typing import Any
@@ -48,7 +48,7 @@ from tirx_kernels.ported.flashmla.sparse_prefill_head128_phase1 import (
 )
 
 R, W = mk.permission.R, mk.permission.W
-# The softmax warpgroup's join before the deallocation handshake (plan.md change 4); the source uses only 0.
+# The softmax warpgroup's join before the deallocation handshake (records/flashmla_sparse_prefill_head128_phase1/plan.md change 4); the source uses only 0.
 BAR_TMEM_FIN = 1
 
 
@@ -282,7 +282,7 @@ def make_kernel(
         tmem_start_addr = pool.alloc((1,), "uint32", align=4)
         rowwise_max_buf = pool.alloc((128,), "float32")
         rowwise_li_buf = pool.alloc((128,), "float32")
-        # Physical byte views of the union region (plan.md): Q, V and K at their raw offsets, the output staging
+        # Physical byte views of the union region (records/flashmla_sparse_prefill_head128_phase1/plan.md): Q, V and K at their raw offsets, the output staging
         # over the front.
         mk_pool_end = pool.offset
         pool.move_base_to(u_base)
@@ -300,7 +300,7 @@ def make_kernel(
         txl.assign(mma_p_accumulate, txl.uint32(0))
         txl.assign(mma_o_accumulate, txl.uint32(0))
 
-        # ---- links (plan.md) -------------------------------------------------------------------------------------
+        # ---- links (records/flashmla_sparse_prefill_head128_phase1/plan.md) -------------------------------------------------------------------------------------
         prologue_q_l = mk.link(mk.contracts.Mbarrier, bar_prologue_q, domain="cluster")
         prologue_utccp_l = mk.link(mk.contracts.Mbarrier, bar_prologue_utccp, cta_group=2, cta_mask=3)
         qk_part_done_l = mk.link(mk.contracts.Mbarrier, bar_qk_part_done, cta_group=2, cta_mask=3)
@@ -806,7 +806,7 @@ def make_kernel(
                 last_k = num_k_blocks - 1
                 final_pv_stage = ring_stage(last_k)
                 final_pv_phase = ring_phase(last_k)
-                # The last PV gives O, S, and the output staging over the Q front and V (plan.md).
+                # The last PV gives O, S, and the output staging over the Q front and V (records/flashmla_sparse_prefill_head128_phase1/plan.md).
                 mk.take(sv_done_l, last_k, at=(final_pv_stage, final_pv_phase),
                         owns=tm(o_tmem_col, 256, warp=warp_idx) + s_fragment() + tuple(o_row(e) for e in range(4)))
                 mk.give(launcher, reader_id, owns=s_fragment())
@@ -907,7 +907,7 @@ def make_kernel(
                                     ty=txl.Ptr("bfloat16", (o_smem.ptr_to([0, 0])).ty.scope),
                                 ),
                             )
-                            # Port: each store is a bulk async-group (plan.md change 2).
+                            # Port: each store is a bulk async-group (records/flashmla_sparse_prefill_head128_phase1/plan.md change 2).
                             txl.ptx.cp.async_.bulk.commit_group()
                     with txl.if_(warp_idx == 1), txl.then_():
                         with txl.if_(txl.cuda.elect_sync()), txl.then_():
@@ -924,22 +924,22 @@ def make_kernel(
                                     ty=txl.Ptr("bfloat16", (o_smem.ptr_to([0, 0])).ty.scope),
                                 ),
                             )
-                            # Port: each store is a bulk async-group (plan.md change 2).
+                            # Port: each store is a bulk async-group (records/flashmla_sparse_prefill_head128_phase1/plan.md change 2).
                             txl.ptx.cp.async_.bulk.commit_group()
 
-                # Port: every lane's last Tensor Memory loads before the pair synchronization (plan.md change 3).
+                # Port: every lane's last Tensor Memory loads before the pair synchronization (records/flashmla_sparse_prefill_head128_phase1/plan.md change 3).
                 txl.ptx.tcgen05.fence__before_thread_sync()
                 for store_warp in range(2):
                     with txl.if_(warp_idx == store_warp), txl.then_():
                         with txl.if_(txl.cuda.elect_sync()), txl.then_():
-                            # Port: the output stores complete before the output returns to the launch (plan.md
+                            # Port: the output stores complete before the output returns to the launch (records/flashmla_sparse_prefill_head128_phase1/plan.md
                             # change 2).
                             txl.ptx.cp.async_.bulk.wait_group(0)
                             for e in range(4):
                                 mk.give(launcher, e, owns=(output_box(store_warp, e), o_block(store_warp, e, True)))
                 mk.give(launcher, reader_id, owns=peer_li_cell)
                 mk.give(launcher, 0, owns=tm(o_tmem_col, 256, warp=warp_idx))
-            # Port (plan.md change 4): the pair's Tensor Memory accesses before the collective deallocation. The
+            # Port (records/flashmla_sparse_prefill_head128_phase1/plan.md change 4): the pair's Tensor Memory accesses before the collective deallocation. The
             # warpgroup joins at a fresh named barrier, then warp 0 hands both CTAs' loads to the peer's warp 0
             # (relaxed at cluster scope between the tcgen05 fences, M-tcgen) and deallocates after the peer's.
             txl.ptx.bar.sync(txl.uint32(BAR_TMEM_FIN), 128)
@@ -1059,7 +1059,7 @@ def make_kernel(
                             prior_qk_phase = ring_phase(k - 1)
                             mk.take(qk_done_l, k - 1, at=(prior_qk_stage, prior_qk_phase),
                                     owns=k_piece(1, wg1_warp_idx, active=txl.Not(should_skip_tma)))
-                        # Port (plan.md): the arm the source's MMA thread made before its wait, by the leader's first loader warp
+                        # Port (records/flashmla_sparse_prefill_head128_phase1/plan.md): the arm the source's MMA thread made before its wait, by the leader's first loader warp
                         # before its copies; the MMA only waits (a give and its take belong to different Tile occurrences).
                         with txl.if_(txl.And(cta_idx == 0, wg1_warp_idx == 0)), txl.then_():
                             mk.give(k_part1_ready_l, k, at=(k_stage,), owns=(), completion="target",
@@ -1151,7 +1151,7 @@ def make_kernel(
                             mk.give(launcher, (k * 2 + part) * 512 + reader_id, owns=index_reads)
 
                         token_idxs_part0 = txl.alloc_local((WG2_ROWS_PER_PART, 4), "int32")
-                        # Port (plan.md): the arm the source's MMA thread made before its wait, by the leader's first loader warp
+                        # Port (records/flashmla_sparse_prefill_head128_phase1/plan.md): the arm the source's MMA thread made before its wait, by the leader's first loader warp
                         # before its copies; the MMA only waits (a give and its take belong to different Tile occurrences).
                         with txl.if_(txl.And(cta_idx == 0, wg2_warp_idx == 0)), txl.then_():
                             mk.give(v_part0_ready_l, k, at=(v_stage,), owns=(), completion="target",
@@ -1210,7 +1210,7 @@ def make_kernel(
                                     owns=(q_tail(group=True), q_front(group=True)) + tm(q_tmem_col, D_TQ // 2, group=True),
                                     completion="tcgen05")
                         with mk.task("mma", 0):
-                            # Port (plan.md change 5): the copies complete before the MMAs read the copied Q.
+                            # Port (records/flashmla_sparse_prefill_head128_phase1/plan.md change 5): the copies complete before the MMAs read the copied Q.
                             mk.take(prologue_utccp_l, 0, at=(0, 0),
                                     owns=(q_front(group=True),) + tm(q_tmem_col, D_TQ // 2, group=True))
 
@@ -1490,7 +1490,7 @@ def make_kernel(
                                         issue_pv_mma(0, 0, 0, txl.uint64(0), txl.uint64(0))
                                         issue_pv_mma(128, 0, 16384, txl.uint64(0), txl.uint64(0))
                                     txl.assign(mma_o_accumulate, txl.uint32(1))
-                                    # The last block's V part 0 travels with the last sv_done (the output staging over it, plan.md).
+                                    # The last block's V part 0 travels with the last sv_done (the output staging over it, records/flashmla_sparse_prefill_head128_phase1/plan.md).
                                     mk.give(sv_part_done_l, k - 1, at=(pv_stage,), owns=v_part(0, group=True, active=k < num_k_blocks),
                                             completion="tcgen05")
 

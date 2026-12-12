@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""FlashInfer stable top-k value sort decomposed into Tasks; see plan.md."""
+"""FlashInfer stable top-k value sort decomposed into Tasks; see records/flashinfer_stable_sort_topk_by_value/plan.md."""
 
 from typing import Any
 

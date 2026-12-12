@@ -4,7 +4,7 @@
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
 """The MoE block-scaled grouped GEMM with a fused dGLU backward epilogue
-(``_moe_blockscaled_grouped_gemm_dglu_dbias/kernel.py``) decomposed into tasks and links; see plan.md."""
+(``_moe_blockscaled_grouped_gemm_dglu_dbias/kernel.py``) decomposed into tasks and links; see records/cudnn_sm100_moe_blockscaled_grouped_gemm_dglu_dbias/plan.md."""
 
 import tirx_kernels.tirx_lite as txl
 from tirx_kernels.runner import cache_backend_config
@@ -615,7 +615,7 @@ def _make_kernel(
             [cta_bit(v, cluster_m_coord, cluster_n_coord) for v in range(atom_thr)]
         )
 
-        # ---- links (plan.md) --------------------------------------------
+        # ---- links (records/cudnn_sm100_moe_blockscaled_grouped_gemm_dglu_dbias/plan.md) --------------------------------------------
         launcher = mk.link()
         info_full = mk.link(mk.contracts.Mbarrier, tile_pipe.full, wait_hint="none")
         info_empty = mk.link(mk.contracts.Mbarrier, tile_pipe.empty, wait_hint="none")
@@ -670,7 +670,7 @@ def _make_kernel(
             return pieces
 
         # One accumulator stage, two TMEM regions of `cta_tile_n` columns, at 0 and at `overlap`, sharing
-        # [overlap, cta_tile_n) (plan.md). The scale factors take the last `num_sf_tmem_cols` columns.
+        # [overlap, cta_tile_n) (records/cudnn_sm100_moe_blockscaled_grouped_gemm_dglu_dbias/plan.md). The scale factors take the last `num_sf_tmem_cols` columns.
         if not derived["overlapping_accum"] or acc_stages != 1:
             raise AssertionError("every specialization has one accumulator stage over two overlapping regions")
         overlap = cta_tile_n - derived["num_sf_tmem_cols"]
@@ -908,7 +908,7 @@ def _make_kernel(
                 _wait_plain(tile_pipe.empty.ptr_to([info_prod.stage]), info_prod.phase)
                 info_prod.advance()
             if sched == "dynamic" and cluster_size > 1:
-                # The peers' last arrivals on the leader's barrier precede the leader CTA's exit (plan.md, defect 5).
+                # The peers' last arrivals on the leader's barrier precede the leader CTA's exit (records/cudnn_sm100_moe_blockscaled_grouped_gemm_dglu_dbias/plan.md, defect 5).
                 with txl.if_(is_leader_cluster), txl.then_():
                     _wait_plain(sched_pipe.empty.ptr_to([0]), sched_prod.phase)
 
@@ -994,7 +994,7 @@ def _make_kernel(
                         [txl.int32(256) * tile_expert + txl.int32(128)]
                     )
                     # The helper wrote these images with generic stores; the tensormap proxy is not acquired at
-                    # kernel start (PTX 8.9.4): the issuing lanes acquire them (plan.md, defect 3).
+                    # kernel start (PTX 8.9.4): the issuing lanes acquire them (records/cudnn_sm100_moe_blockscaled_grouped_gemm_dglu_dbias/plan.md, defect 3).
                     txl.ptx["fence.proxy.tensormap::generic.acquire.gpu"](b_desc)
                     txl.ptx["fence.proxy.tensormap::generic.acquire.gpu"](sfb_desc)
 
@@ -1244,7 +1244,7 @@ def _make_kernel(
             mma_records = txl.local_scalar("int32", init=txl.int32(0))  # the task item (markers only)
 
             # One task for the pair leader's MMA warp, entered per record: every K tile's scale-factor copies
-            # rewrite the same Tensor Memory columns, which it holds from the launch (plan.md).
+            # rewrite the same Tensor Memory columns, which it holds from the launch (records/cudnn_sm100_moe_blockscaled_grouped_gemm_dglu_dbias/plan.md).
             with mk.task("mma_output", 0):
                 with txl.if_(is_leader_cta), txl.then_():
                     mk.take(launcher, 0, owns=sf_columns)
@@ -1933,7 +1933,7 @@ def _make_kernel(
 
             # The staging buffers are reused through this role's own bulk waits and barriers: one task for the
             # CTA's epilogue, entered once per record. It also holds, from the launch, the part of the second
-            # accumulator region the first record's early release hands to the MMA (plan.md).
+            # accumulator region the first record's early release hands to the MMA (records/cudnn_sm100_moe_blockscaled_grouped_gemm_dglu_dbias/plan.md).
             with mk.task("dglu_output", 0):
                 staging = (W(smem[offsets["sD"]:offsets["sD"] + d_stages * derived["d_stage_bytes"]]),
                            W((tmem_slot, own_rows[0], own_rows[1], cta_tile_n, cta_tile_n + overlap)))
@@ -2060,7 +2060,7 @@ def _make_kernel(
                       if derived["overlapping_accum"]:
                           with txl.if_(subtile == txl.int32(early_release)), txl.then_():
                               txl.ptx["tcgen05.wait::ld.sync.aligned"]()
-                              # Every lane fences its own TMEM loads before the warp's arrival (plan.md, defect 1).
+                              # Every lane fences its own TMEM loads before the warp's arrival (records/cudnn_sm100_moe_blockscaled_grouped_gemm_dglu_dbias/plan.md, defect 1).
                               txl.ptx.tcgen05.fence__before_thread_sync()
                               txl.cuda.warp_sync()
                               with txl.if_(_elected()), txl.then_():
@@ -2070,7 +2070,7 @@ def _make_kernel(
                                   # CTA's MMA waiting on an accumulator nobody
                                   # ever frees.
                                   # The release hands over the next record's whole region: the shared columns just
-                                  # read, and the rest the previous record read after its own release (plan.md).
+                                  # read, and the rest the previous record read after its own release (records/cudnn_sm100_moe_blockscaled_grouped_gemm_dglu_dbias/plan.md).
                                   mk.give(acc_empty, acc_cons.stage, at=(acc_cons.stage,),
                                           owns=acc_region(txl.int32(overlap) - txl.cast(acc_column, "int32"),
                                                           rows=own_rows))
@@ -2472,7 +2472,7 @@ def _make_kernel(
             # warp 0's: the permit is a warp-wide instruction and the source
             # issues it under the same predicate as the deallocation.
             # Every lane waits for and fences its last record's TMEM loads, which no release covers, before the
-            # barrier that precedes the deallocation (plan.md, defect 6).
+            # barrier that precedes the deallocation (records/cudnn_sm100_moe_blockscaled_grouped_gemm_dglu_dbias/plan.md, defect 6).
             with mk.task("dglu_output", 0):
                 txl.ptx.tcgen05.wait__ld.sync.aligned()
                 txl.ptx.tcgen05.fence__before_thread_sync()

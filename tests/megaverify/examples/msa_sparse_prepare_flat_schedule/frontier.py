@@ -57,10 +57,6 @@ _COST_CASES = tuple(_cost(n) for n in (256, 512, 1024))
 _GPU_BENCH_CASES = tuple(original.BENCH_CONFIGS)
 
 
-def _config(config):
-    return {key: value for key, value in config.items() if key not in _META}
-
-
 def _schedule_inputs(config):
     c = config
     seqlens_k = original._seqlens_k(c["batch"], c["seqlen_k"], c["blk_kv"], c["seqlen_pattern"])
@@ -104,7 +100,6 @@ _FAULTS = {
 
 
 _LARGE_LABELS = {c["label"] for c in _LARGE_CASES}
-_FRONTIER_LABELS = {c["label"] for c in _CHECKER_CASES + _PRESSURE_CASES}
 
 
 class MsaSparsePrepareFlatSchedule(Example):
@@ -135,43 +130,6 @@ class MsaSparsePrepareFlatSchedule(Example):
             "num_heads_kv": np.int32(config["head_kv"]),
             "blk_kv": np.int32(config["blk_kv"]),
         }
-
-    def gpu_inputs(self, config):
-        """A frontier (checker or pressure case) runs its checker inputs (CSR fanout, target, capacity), in the form
-        of the original's ``prepare_data`` (what ``make_outputs`` and ``tirx_args`` read); the other cases the
-        original's ``prepare_data``."""
-        if config["label"] not in _FRONTIER_LABELS:
-            return original.prepare_data(**_config(config))
-        import torch
-
-        x = self.checker_inputs(config)
-        return {
-            "config": _config(config),
-            "seqlens_k": np.diff(x["cu_seqlens_k"]).tolist(),
-            "cu_seqlens_k": torch.from_numpy(x["cu_seqlens_k"]).cuda(),
-            "k2q_row_ptr": torch.from_numpy(x["k2q_row_ptr"]).cuda(),
-            "total_rows": int(x["total_rows"]),
-            "target_q_per_cta": int(x["target"]),
-            "work_capacity": int(x["work_capacity"]),
-            "head_kv": int(x["num_heads_kv"]),
-            "blk_kv": int(x["blk_kv"]),
-        }
-
-    def gpu_launch(self, config, data):
-        from mvtools import compare
-
-        outputs = original.make_outputs(data)
-        return compare.Launch(original.tirx_args(data, outputs), outputs, keep=(data, outputs))
-
-    def gpu_same(self, got, want):
-        """Work items land in atomic-arrival order: compare the count and the rows as a multiset."""
-        import torch
-
-        count = int(got.out["work_count"].item())
-        assert count == int(want.out["work_count"].item())
-        got_rows = original.sorted_rows(got.out["scheduler_metadata"][:count])
-        want_rows = original.sorted_rows(want.out["scheduler_metadata"][:count])
-        assert torch.equal(got_rows, want_rows)
 
 
 EXAMPLE = MsaSparsePrepareFlatSchedule()

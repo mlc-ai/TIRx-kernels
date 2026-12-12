@@ -145,7 +145,7 @@ _FAULTS = {
         "                                    with txl.serial(tx, k, step=BLOCK_THREADS) as i2:",
         {'ragged_mixed': {'verdict': 'error', 'pattern': 'overlap|unordered'}}),
     'no_barrier_after_equal': Fault(
-        "                            # The source has this barrier only before the page-table remap (plan.md).\n"
+        "                            # The source has this barrier only before the page-table remap (records/radix_topk_multi_cta/plan.md).\n"
         "                            bar_sync()\n",
         "                            pass  # validation fault: removed the barrier ending equal\n",
         {'basic_nondet': {'verdict': 'error'}, 'page_table_nondet_starts_batch': {'verdict': 'error'}}),
@@ -227,7 +227,7 @@ class RadixTopkMultiCta(Example):
     meta = frozenset(["sms"])
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/radix_topk_multi_cta/plan.md).
     defects = (
         Defect('every CTA copies a short row: write/write race on out_idx', kind='same-value', ptx='8.7.1', control='every_cta_copies_ragged_short_row', upstream='racecheck'),
         Defect('equal lacks closing CTA barrier: s_ordered reuse race', kind='sync', ptx='8.7.1', control='no_barrier_after_equal'),
@@ -277,35 +277,8 @@ class RadixTopkMultiCta(Example):
         # The SM count the launch plan assumed: every group resident (a group's CTAs wait for each other).
         return {"num_sm": config.get("sms", 148)}
 
-    def gpu_inputs(self, config):
-        """The original's inputs; a frontier (checker or pressure case) runs the checker's keys and row lengths (the
-        keys decide the radix rounds, the ties and which CTAs feed the output counter, the lengths the copy or
-        select path), so the GPU runs what MK checked. The other arrays steer no control (ragged offsets) or are the
-        same in both by construction."""
-        import torch
 
-        data = original.prepare_data(**_gpu_config(config))
-        if not _is_gpu_case(config):
-            x = self.checker_inputs(config)
-            scores = data["scores"]
-            scores.copy_(torch.from_numpy(x["inp"].astype(np.float32)).reshape(scores.shape).to(scores.dtype))
-            data["lengths"] = torch.from_numpy(x["lengths_g"]).to(scores.device)
-        return data
 
-    def gpu_launch(self, config, data):
-        from tirx_kernels.ported.flashinfer.utils.topk_harness import alloc_outputs
-
-        from mvtools import compare
-
-        c = _gpu_config(config)
-        out = alloc_outputs(c)
-        return compare.Launch(original.build_tirx_args(c, data, out), out, keep=(data, c))
-
-    def gpu_same(self, got, want):
-        from tirx_kernels.ported.flashinfer.utils.topk_harness import compare_outputs
-
-        data, c = got.keep
-        compare_outputs(c, data, want.out, got.out)
 
 
 EXAMPLE = RadixTopkMultiCta()

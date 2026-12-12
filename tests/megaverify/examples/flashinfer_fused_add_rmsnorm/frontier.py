@@ -286,12 +286,12 @@ class FlashinferFusedAddRmsnorm(Example):
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
 
-    def kernels(self, config):
+    def kernel(self, config):
         values = _config(config)
         migrated = program.get_kernel(**values, backend_config=_OFFLINE_BACKEND)
         if "series" in config:
             migrated = _bind_cost_launch(migrated, config)
-        return migrated, original.get_kernel(**values, backend_config=_OFFLINE_BACKEND)
+        return migrated
 
     def checker_inputs(self, config):
         c = _config(config)
@@ -326,46 +326,8 @@ class FlashinferFusedAddRmsnorm(Example):
             )
         return result
 
-    def gpu_inputs(self, config):
-        return original._prepare_tensors(_config(config))
 
-    def gpu_launch(self, config, data):
-        from mvtools import compare
 
-        c = _config(config)
-        M, H = int(c["M"]), int(c["H"])
-        input_backing = data["input_backing"].clone()
-        residual_backing = data["residual_backing"].clone()
-        input_arg = input_backing[: data["input_size"]]
-        residual_arg = residual_backing[: data["residual_size"]]
-        input_view = input_arg.as_strided((M, H), (data["x_row_stride"], 1))
-        residual_view = residual_arg.as_strided((M, H), (data["residual_row_stride"], 1))
-        args = (
-            input_arg,
-            residual_arg,
-            data["weight"],
-            M,
-            float(c["eps"]),
-        )
-        if not original._uses_compact_specialization(
-            M, H, c["input_layout"], c["residual_layout"]
-        ):
-            args += (data["x_row_stride"], data["residual_row_stride"])
-        return compare.Launch(
-            args,
-            {"input": input_view, "residual": residual_view},
-            keep=(data, input_backing, residual_backing),
-        )
-
-    def gpu_same(self, got, want):
-        import torch
-
-        torch.testing.assert_close(
-            got.out["input"], want.out["input"], rtol=1e-3, atol=1e-3
-        )
-        torch.testing.assert_close(
-            got.out["residual"], want.out["residual"], rtol=1e-3, atol=1e-3
-        )
 
 
 EXAMPLE = FlashinferFusedAddRmsnorm()

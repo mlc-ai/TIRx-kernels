@@ -31,7 +31,7 @@
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
 """FlashInfer SM100 chunk-parallel delta-rule prefill: the original's four-launch chain (T precompute, M/N
-precompute, chunk-state fixup, CP prefill), its synchronization declared as tasks and links (plan.md). Constants,
+precompute, chunk-state fixup, CP prefill), its synchronization declared as tasks and links (records/flashinfer_gdn_cp_prefill_sm100/plan.md). Constants,
 device helpers without synchronization and the host code are the original's."""
 
 import tirx_kernels.tirx_lite as txl
@@ -138,7 +138,7 @@ from tirx_kernels.ported.flashinfer.gdn_prefill.gdn_cp_prefill_sm100 import (
     _t_store_t_fragment,
 )
 
-# The compute warps' join before the fixup's deallocation (plan.md, change 3); the source uses barrier 1 only.
+# The compute warps' join before the fixup's deallocation (records/flashinfer_gdn_cp_prefill_sm100/plan.md, change 3); the source uses barrier 1 only.
 _FIXUP_TMEM_DEALLOC_BARRIER = 2
 
 MK_FACTORIES = (
@@ -871,7 +871,7 @@ def _make_fixup_utcmma(spec, rows, m_stages, compute_regs, *, backend_config=Non
                             txl.ptx.tcgen05.wait__ld.sync.aligned()
                             _fixup_store_f32(words, fixed_state, fixed_base, compute_thread, rows)
                             # Repair: every lane read the N tile, which the next TMA load rewrites through the
-                            # async proxy after lane 0's release (plan.md, change 2).
+                            # async proxy after lane 0's release (records/flashinfer_gdn_cp_prefill_sm100/plan.md, change 2).
                             txl.cuda.warp_sync()
                             txl.ptx.fence.proxy.async_.shared__cta()
                             with txl.if_(lane == 0), txl.then_():
@@ -887,13 +887,13 @@ def _make_fixup_utcmma(spec, rows, m_stages, compute_regs, *, backend_config=Non
                             mk.take(links["ready_empty"], 0, at=(ready_state.stage, ready_state.phase), owns=())
                             _fixup_load_n_to_tmem(tmem_base[0], s_n, compute_thread, rows)
                             txl.ptx.tcgen05.wait__st.sync.aligned()
-                            # Repair: the stores completed; fenced before the release (plan.md, change 1).
+                            # Repair: the stores completed; fenced before the release (records/flashinfer_gdn_cp_prefill_sm100/plan.md, change 1).
                             txl.ptx.tcgen05.fence__before_thread_sync()
                             mk.give(links["ready_full"], 0, at=(ready_state.stage,), owns=pieces(
                                 tq(_FIXUP_TMEM_ACC_COL, _FIXUP_TMEM_OPERAND_COL),
                                 tq(_FIXUP_TMEM_OPERAND_COL, _FIXUP_TMEM_COLUMNS)))
                             # Repair: every lane read the N tile, which the next TMA load rewrites through the
-                            # async proxy after lane 0's release (plan.md, change 2).
+                            # async proxy after lane 0's release (records/flashinfer_gdn_cp_prefill_sm100/plan.md, change 2).
                             txl.cuda.warp_sync()
                             txl.ptx.fence.proxy.async_.shared__cta()
                             with txl.if_(lane == 0), txl.then_():
@@ -941,7 +941,7 @@ def _make_fixup_utcmma(spec, rows, m_stages, compute_regs, *, backend_config=Non
                             )
 
                     # Repair: every compute warp's Tensor Memory accesses end before warp 0 deallocates it
-                    # (plan.md, change 3).
+                    # (records/flashinfer_gdn_cp_prefill_sm100/plan.md, change 3).
                     txl.ptx.tcgen05.fence__before_thread_sync()
                     txl.cuda.warpgroup_sync(_FIXUP_TMEM_DEALLOC_BARRIER)
                     with txl.if_(txl.warp_id_in_role() == 0), txl.then_():
@@ -1368,7 +1368,7 @@ def _make_mn_precompute(spec, *, backend_config=None):
                             tmem_base[0], MN_OPT_TMEM_M_COL, transfer, output_base, thread
                         )
                         # Repair: the last Tensor Memory loads complete and are fenced before the deallocation's
-                        # synchronization (plan.md, change 3).
+                        # synchronization (records/flashinfer_gdn_cp_prefill_sm100/plan.md, change 3).
                         txl.ptx.tcgen05.wait__ld.sync.aligned()
                         txl.ptx.tcgen05.fence__before_thread_sync()
                         mk.take(links["done_empty"], 0, at=(st_done.stage, st_done.phase), owns=())
@@ -1453,7 +1453,7 @@ def _make_mn_precompute(spec, *, backend_config=None):
                             txl.ptx.tcgen05.fence__after_thread_sync()
                             mk.give(links["n_acc_empty"], 0, at=(st_n_acc.stage,), owns=())
                             # Repair: the next TMA load of this V stage writes it through the async proxy
-                            # (plan.md, change 4).
+                            # (records/flashinfer_gdn_cp_prefill_sm100/plan.md, change 4).
                             txl.ptx.fence.proxy.async_.shared__cta()
                             with txl.if_(lane == 0), txl.then_():
                                 mk.give(links["v_empty"], st_v.stage, at=(st_v.stage,),
@@ -1479,7 +1479,7 @@ def _make_mn_precompute(spec, *, backend_config=None):
                             tmem_base[0], MN_OPT_TMEM_N_COL, local_state, output_base, thread
                         )
                         # Repair: the last Tensor Memory loads complete and are fenced before the deallocation's
-                        # synchronization (plan.md, change 3).
+                        # synchronization (records/flashinfer_gdn_cp_prefill_sm100/plan.md, change 3).
                         txl.ptx.tcgen05.wait__ld.sync.aligned()
                         txl.ptx.tcgen05.fence__before_thread_sync()
                         mk.take(links["done_full"], 0, at=(st_done.stage, st_done.phase), owns=())
@@ -2495,7 +2495,7 @@ def _make_prefill(spec, *, backend_config=None):
                                 owns=tq(*CG1A, R) + tq(*SH))
                         txl.ptx.tcgen05.fence__after_thread_sync()
                         # Repair: the next TMA load of this V stage writes it through the async proxy
-                        # (plan.md, change 4).
+                        # (records/flashinfer_gdn_cp_prefill_sm100/plan.md, change 4).
                         txl.ptx.fence.proxy.async_.shared__cta()
                         with txl.if_(lane == 0), txl.then_():
                             mk.give(links["v_empty"], st_v.stage, at=(st_v.stage,), owns=stage(s_v, st_v.stage, R))
@@ -2603,7 +2603,7 @@ def _make_prefill(spec, *, backend_config=None):
                             state_sub * 32,
                         )
                     # Repair: the drain's loads complete and are fenced before the deallocation's
-                    # synchronization (plan.md, change 3).
+                    # synchronization (records/flashinfer_gdn_cp_prefill_sm100/plan.md, change 3).
                     txl.ptx.tcgen05.wait__ld.sync.aligned()
                     txl.ptx.tcgen05.fence__before_thread_sync()
                     mk.give(links["kv_empty"], 0, at=(st_kv_c.stage,), owns=tq(*STATE_))

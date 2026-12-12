@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""VSA multishape forward (blk128 and blk64 factories) decomposed into one Task per CTA; see plan.md."""
+"""VSA multishape forward (blk128 and blk64 factories) decomposed into one Task per CTA; see records/vsa_multishape/plan.md."""
 
 import tirx_kernels.tirx_lite as txl
 from tirx_kernels.runner import resolve_backend_config
@@ -168,7 +168,7 @@ def make_attention_kernel_blk128(
         oepi_empty.init(1)
         txl.ptx.fence.proxy.async_.shared__cta()
         txl.ptx.fence.mbarrier_init.release.cluster()
-        # The Q and K/V rings are links between the load warp's Task and the attention Task (plan.md).
+        # The Q and K/V rings are links between the load warp's Task and the attention Task (records/vsa_multishape/plan.md).
         launcher = mk.link()
         q_full_link = mk.link(mk.contracts.Mbarrier, q_full)
         q_empty_link = mk.link(mk.contracts.Mbarrier, q_empty)
@@ -178,7 +178,7 @@ def make_attention_kernel_blk128(
             mk.give(kv_empty_link, stage, at=(stage, 1), completion="init", owns=W(kv_smem[stage]))
         if not (EARLY_ISSUE and not HALF):
             mk.give(q_empty_link, 0, at=(0, 1), completion="init", owns=W(q_smem))
-        # The roles' Tensor Memory and shared hand-offs (plan.md).
+        # The roles' Tensor Memory and shared hand-offs (records/vsa_multishape/plan.md).
         score_full_link = mk.link(mk.contracts.Mbarrier, spo_full)
         p_first_link = mk.link(mk.contracts.Mbarrier, spo_empty)
         p_last_link = mk.link(mk.contracts.Mbarrier, plast_full)
@@ -254,7 +254,7 @@ def make_attention_kernel_blk128(
                             txl.uint64(POLICY_EVICT_FIRST),
                             pred=pre_leader_u,
                         )
-                    # Port: the source arms q_full before its copies (plan.md).
+                    # Port: the source arms q_full before its copies (records/vsa_multishape/plan.md).
                     mk.give(q_full_link, 0, at=(0,), completion="target", tx=TILE_BYTES, pred=pre_leader_u,
                             owns=W(q_smem))
                     txl.ptx.ld.global_.s32(sid0_pre, blocks.ptr_to([cta * list_topk]))
@@ -484,7 +484,7 @@ def make_attention_kernel_blk128(
                                 txl.uint64(POLICY_EVICT_LAST),
                                 pred=leader,
                             )
-                    # Port: the source arms kv_full before its copies (plan.md).
+                    # Port: the source arms kv_full before its copies (records/vsa_multishape/plan.md).
                     mk.give(kv_full_link, kv_stage, at=(kv_stage,), completion="target", tx=TILE_BYTES, pred=leader,
                             owns=W(kv_smem[kv_stage]))
                     advance_kv()
@@ -503,7 +503,7 @@ def make_attention_kernel_blk128(
                             txl.uint64(POLICY_EVICT_FIRST),
                             pred=leader,
                         )
-                    # Port: the source arms q_full before its copies (plan.md).
+                    # Port: the source arms q_full before its copies (records/vsa_multishape/plan.md).
                     mk.give(q_full_link, 0, at=(0,), completion="target", tx=TILE_BYTES, pred=leader, owns=W(q_smem))
 
                 if EARLY_ISSUE and not HALF:
@@ -578,7 +578,7 @@ def make_attention_kernel_blk128(
                 txl.assign(task, task + cta_stride)
 
         with r_mma:
-            # TMEM is allocated, published and deallocated outside the roles' Tasks (plan.md).
+            # TMEM is allocated, published and deallocated outside the roles' Tasks (records/vsa_multishape/plan.md).
             txl.ptx[TMEM_ALLOC](txl.address_of(tmem_mailbox[0]), txl.uint32(TMEM_COLS))
             txl.ptx.bar.sync(txl.uint32(2), txl.uint32(416))
             tmem_base = txl.local_scalar("uint32", init=txl.uint32(0))
@@ -631,9 +631,9 @@ def make_attention_kernel_blk128(
             def issue_pv(s, v_stage, accumulate, phase, last=False):
                 for k16 in range(TILE_KEYS // 16):
                     if k16 == 6:
-                        # P's last fragment; after the task's last P also S[s]'s lower half (plan.md).
+                        # P's last fragment; after the task's last P also S[s]'s lower half (records/vsa_multishape/plan.md).
                         mk.take(p_last_link, s, at=(s, phase), owns=p_tail(s) + (s_lower(s) if last else ()))
-                        # Port (b128.mma_plast): the last P fragment came from the softmax threads' tcgen05.st (plan.md).
+                        # Port (b128.mma_plast): the last P fragment came from the softmax threads' tcgen05.st (records/vsa_multishape/plan.md).
                         txl.ptx.tcgen05.fence__after_thread_sync()
                     txl.ptx[MMA_F16](
                         txl.cast(tmem_base + 256 + s * 128, "uint32"),
@@ -680,7 +680,7 @@ def make_attention_kernel_blk128(
 
                         # S[s]'s lower half; stream 0's first also its upper half, which no P of stream 1 uses.
                         mk.take(s_free_link, s * 2 + (pair & 1), at=(s * 2 + (pair & 1), (txl.if_then_else((pair & 1) == 0, cbase[s * 2], cbase[s * 2 + 1]) + (pair >> 1)) & 1), owns=s_lower(s) + (s_upper(s, when=pair == 0) if s == 0 else ()))
-                        # Port (b128.mma_s_free): the softmax threads loaded S with tcgen05.ld (plan.md).
+                        # Port (b128.mma_s_free): the softmax threads loaded S with tcgen05.ld (records/vsa_multishape/plan.md).
                         txl.ptx.tcgen05.fence__after_thread_sync()
                         tok = iket_range("mma-issue-qk")
                         issue_qk(s, kv_stage)
@@ -691,11 +691,11 @@ def make_attention_kernel_blk128(
                         tok = iket_range("mma-wait-p")
                         mk.take(p_first_link, s, at=(s, phase), owns=p_head(s) + o_cols(s))
                         iket_end(tok)
-                        # Port (b128.mma_p): P and the rescaled O came from the softmax and correction threads (plan.md).
+                        # Port (b128.mma_p): P and the rescaled O came from the softmax and correction threads (records/vsa_multishape/plan.md).
                         txl.ptx.tcgen05.fence__after_thread_sync()
                         tok = iket_range("mma-issue-pv")
                         issue_pv(s, v_stage, acc, phase)
-                        # O; after stream 1's second-to-last PV also U[0], where its last P goes (plan.md).
+                        # O; after stream 1's second-to-last PV also U[0], where its last P goes (records/vsa_multishape/plan.md).
                         commit(pv_done_link, s, o_cols(s) + (s_upper(0, when=pair == pair_count - 1) if s == 1 else ()))
                         iket_end(tok)
                         txl.assign(phase, phase ^ 1)
@@ -708,7 +708,7 @@ def make_attention_kernel_blk128(
                     acc = acc0 if s == 0 else acc1
                     mk.take(kv_full_link, kv_stage, at=(kv_stage, kv_phase), owns=W(kv_smem[kv_stage]))
                     mk.take(p_first_link, s, at=(s, phase), owns=p_head(s) + o_cols(s))
-                    # Port (b128.mma_p2): P and the rescaled O came from the softmax and correction threads (plan.md).
+                    # Port (b128.mma_p2): P and the rescaled O came from the softmax and correction threads (records/vsa_multishape/plan.md).
                     txl.ptx.tcgen05.fence__after_thread_sync()
                     issue_pv(s, kv_stage, acc, phase, last=True)
                     commit(pv_done_link, s, ())
@@ -802,11 +802,11 @@ def make_attention_kernel_blk128(
                 tok = iket_range("sm-wait-s")
                 mk.take(score_full_link, s, at=(s, score_phase), owns=s_lower(s, local_warp) + s_upper(s, local_warp))
                 iket_end(tok)
-                # The task's last stage of this stream: its lower half goes to the MMA with the last P (plan.md).
+                # The task's last stage of this stream: its lower half goes to the MMA with the last P (records/vsa_multishape/plan.md).
                 last = (i >> 1) == (n_iter >> 1) - 1
                 # Stream 1's last P reuses U[0] from its previous PV (pv_done), not from a further S load.
                 reuse = (s == 1) & last & (n_iter >= 4)
-                # Port (b128.s_full): S was written by the QK the commit tracks (plan.md).
+                # Port (b128.s_full): S was written by the QK the commit tracks (records/vsa_multishape/plan.md).
                 txl.ptx.tcgen05.fence__after_thread_sync()
                 tok_c = iket_range("sm-compute")
                 score = txl.alloc_local((128,), "float32")
@@ -862,7 +862,7 @@ def make_attention_kernel_blk128(
                         txl.assign(old_scale, txl.float32(1.0))
 
                 txl.ptx.tcgen05.wait__ld.sync.aligned()
-                # Port (b128.s_free): the S loads are ordered before S is freed (plan.md).
+                # Port (b128.s_free): the S loads are ordered before S is freed (records/vsa_multishape/plan.md).
                 txl.ptx.tcgen05.fence__before_thread_sync()
                 mk.give(s_free_link, s * 2 + ((i >> 1) & 1), at=(s * 2 + ((i >> 1) & 1),), owns=s_lower(s, local_warp, last == txl.bool(False)) + s_upper(s, local_warp))
                 tok = iket_range("sm-wait-stats")
@@ -918,16 +918,16 @@ def make_attention_kernel_blk128(
                         )
                         peer_par = peer_gen & 1
                         mk.take(s_free_link, (1 - s) * 2 + peer_par, at=((1 - s) * 2 + peer_par, (txl.if_then_else(peer_par == 0, pbase[0], pbase[1]) + (peer_gen >> 1)) & 1), owns=s_upper(1 - s, local_warp, reuse == txl.bool(False)))
-                        # Port (b128.p_wait): the previous PV read P, the peer stream loaded its S (plan.md).
+                        # Port (b128.p_wait): the previous PV read P, the peer stream loaded its S (records/vsa_multishape/plan.md).
                         txl.ptx.tcgen05.fence__after_thread_sync()
                     tmem_store16(packed_p, tmem_base + 64 + (1 - s) * 128 + fragment * 16 + row_hi)
                     if fragment == 2:
                         txl.ptx.tcgen05.wait__st.sync.aligned()
-                        # Port (b128.p_publish): the stores are ordered before P is published (plan.md).
+                        # Port (b128.p_publish): the stores are ordered before P is published (records/vsa_multishape/plan.md).
                         txl.ptx.tcgen05.fence__before_thread_sync()
                         mk.give(p_first_link, s, at=(s,), owns=p_head(s, local_warp))
                 txl.ptx.tcgen05.wait__st.sync.aligned()
-                # Port (b128.p_last): likewise for the last fragment (plan.md).
+                # Port (b128.p_last): likewise for the last fragment (records/vsa_multishape/plan.md).
                 txl.ptx.tcgen05.fence__before_thread_sync()
                 txl.cuda.warp_sync()
                 with txl.if_(txl.cuda.elect_sync()), txl.then_():
@@ -967,7 +967,7 @@ def make_attention_kernel_blk128(
             corr_warp = warp - 8
             correction_task = mk.task("correction", cta)
             correction_task.__enter__()
-            # The accumulators, which the first spo_empty arrivals give the MMA (plan.md).
+            # The accumulators, which the first spo_empty arrivals give the MMA (records/vsa_multishape/plan.md).
             mk.take(launcher, role_id(3), owns=o_cols(0, corr_warp) + o_cols(1, corr_warp) + (R(blocks[:]),))
             tid128 = tid & 127
             row_hi = txl.shift_left(txl.cast(corr_warp * 32, "uint32"), txl.uint32(16))
@@ -1068,7 +1068,7 @@ def make_attention_kernel_blk128(
 
                         mk.take(pv_done_link, s, at=(s, pv_corr_phase), owns=o_cols(s, corr_warp))
                         txl.assign(pv_corr_phase, pv_corr_phase ^ 1)
-                        # Port (b128.corr_pv): O was written by the PV the commit tracks (plan.md).
+                        # Port (b128.corr_pv): O was written by the PV the commit tracks (records/vsa_multishape/plan.md).
                         txl.ptx.tcgen05.fence__after_thread_sync()
                         ballot = txl.local_scalar("uint32")
                         txl.ptx.vote_sync.ballot.b32(
@@ -1077,7 +1077,7 @@ def make_attention_kernel_blk128(
                         with txl.if_(ballot != 0), txl.then_():
                             tok = iket_range("corr-rescale")
                             rescale_o(s, scale)
-                            # Port (b128.corr_rescale): the rescale is ordered before O is freed (plan.md).
+                            # Port (b128.corr_rescale): the rescale is ordered before O is freed (records/vsa_multishape/plan.md).
                             txl.ptx.tcgen05.fence__before_thread_sync()
                             iket_end(tok)
                         mk.give(p_first_link, s, at=(s,), owns=o_cols(s, corr_warp))
@@ -1125,14 +1125,14 @@ def make_attention_kernel_blk128(
                 mk.take(oacc_full_link, 1, at=(1, oacc_phase), owns=o_cols(1, corr_warp))
                 mk.take(staged_free_link, 0, at=(0, oepi_phase), owns=(W(o_smem),))
                 iket_end(tok)
-                # Port (b128.corr_oacc): O was written by the PVs the commits track (plan.md).
+                # Port (b128.corr_oacc): O was written by the PVs the commits track (records/vsa_multishape/plan.md).
                 txl.ptx.tcgen05.fence__after_thread_sync()
                 tok = iket_range("corr-store")
                 store_combined(final_scale0, final_scale1)
                 iket_end(tok)
                 txl.ptx.fence.proxy.async_.shared__cta()
                 txl.ptx.tcgen05.wait__ld.sync.aligned()
-                # Port (b128.corr_free): the O loads are ordered before O is freed (plan.md).
+                # Port (b128.corr_free): the O loads are ordered before O is freed (records/vsa_multishape/plan.md).
                 txl.ptx.tcgen05.fence__before_thread_sync()
                 if EARLY_TMEM_RELEASE:
                     with txl.if_(task + cta_stride >= task_count), txl.then_():
@@ -1333,7 +1333,7 @@ def make_attention_kernel_blk64(
         stats_empty.init(128)
         txl.ptx.fence.proxy.async_.shared__cta()
         txl.ptx.fence.mbarrier_init.release.cluster()
-        # The Q and K/V rings are links between the load warp's Task and the attention Task (plan.md).
+        # The Q and K/V rings are links between the load warp's Task and the attention Task (records/vsa_multishape/plan.md).
         launcher = mk.link()
         q_full_link = mk.link(mk.contracts.Mbarrier, q_full)
         q_empty_link = mk.link(mk.contracts.Mbarrier, q_empty)
@@ -1341,14 +1341,14 @@ def make_attention_kernel_blk64(
         kv_empty_link = mk.link(mk.contracts.Mbarrier, kv_empty)
 
         def piece_of(index):
-            """A 32 KiB piece of the K/V region: one band of a K stage, or two V blocks (plan.md)."""
+            """A 32 KiB piece of the K/V region: one band of a K stage, or two V blocks (records/vsa_multishape/plan.md)."""
             return (W(v_smem[index * 2]), W(v_smem[index * 2 + 1]))
 
         for index in range(WS_PIECES):
             mk.give(kv_empty_link, index, at=(index, 1), completion="init", owns=piece_of(index))
         if not EARLY_ISSUE:
             mk.give(q_empty_link, 0, at=(0, 1), completion="init", owns=W(q_smem))
-        # The roles' Tensor Memory and shared hand-offs (plan.md).
+        # The roles' Tensor Memory and shared hand-offs (records/vsa_multishape/plan.md).
         score_full_link = mk.link(mk.contracts.Mbarrier, spo_full)
         p_first_link = mk.link(mk.contracts.Mbarrier, spo_empty)
         p_last_link = mk.link(mk.contracts.Mbarrier, plast_full)
@@ -1436,7 +1436,7 @@ def make_attention_kernel_blk64(
                         txl.uint64(POLICY_EVICT_FIRST),
                         pred=pre_leader_u,
                     )
-                    # Port: the source arms q_full before its copy (plan.md).
+                    # Port: the source arms q_full before its copy (records/vsa_multishape/plan.md).
                     mk.give(q_full_link, 0, at=(0,), completion="target", tx=WS_Q_BYTES, pred=pre_leader_u,
                             owns=W(q_smem))
                     for b in range(WS_GROUP):
@@ -1509,7 +1509,7 @@ def make_attention_kernel_blk64(
                 iket_end(tok)
 
             def expect_piece(idx):
-                # Port: the source arms kv_full here, before the copies; the give after them arms it (plan.md).
+                # Port: the source arms kv_full here, before the copies; the give after them arms it (records/vsa_multishape/plan.md).
                 return txl.cuda.cvta_generic_to_shared(kv_full.ptr_to([idx]))
 
             def fill_piece(idx):
@@ -1592,7 +1592,7 @@ def make_attention_kernel_blk64(
                         txl.uint64(POLICY_EVICT_FIRST),
                         pred=leader,
                     )
-                    # Port: the source arms q_full before its copy (plan.md).
+                    # Port: the source arms q_full before its copy (records/vsa_multishape/plan.md).
                     mk.give(q_full_link, 0, at=(0,), completion="target", tx=WS_Q_BYTES, pred=leader, owns=W(q_smem))
 
                 if EARLY_ISSUE:
@@ -1639,7 +1639,7 @@ def make_attention_kernel_blk64(
                 txl.assign(task, task + cta_stride)
 
         with r_mma:
-            # TMEM is allocated, published and deallocated outside the roles' Tasks (plan.md).
+            # TMEM is allocated, published and deallocated outside the roles' Tasks (records/vsa_multishape/plan.md).
             txl.ptx[TMEM_ALLOC](txl.address_of(tmem_mailbox[0]), txl.uint32(TMEM_COLS))
             txl.ptx.bar.sync(txl.uint32(2), txl.uint32(416))
             tmem_base = txl.local_scalar("uint32", init=txl.uint32(0))
@@ -1731,7 +1731,7 @@ def make_attention_kernel_blk64(
                 mk.take(kv_full_link, k1, at=(k1, k1p), owns=piece_of(k1))
                 iket_end(tok)
                 issue_qk_half(s, k0, 4, 8)
-                # Without cross aliasing the commit also covers the PV before it: O travels with S (plan.md).
+                # Without cross aliasing the commit also covers the PV before it: O travels with S (records/vsa_multishape/plan.md).
                 commit(score_full_link, s, s_lower(s) + s_upper(s) + (o_cols(s) if o_held else ()))
                 release_piece(k1)
 
@@ -1743,10 +1743,10 @@ def make_attention_kernel_blk64(
                 mk.take(kv_full_link, v1, at=(v1, v1p), owns=piece_of(v1))
                 iket_end(tok)
                 issue_pv_part(s, v0, 4, 6, acc[s])
-                # P's last fragment; with cross aliasing after the task's last P also S[s]'s lower half (plan.md).
+                # P's last fragment; with cross aliasing after the task's last P also S[s]'s lower half (records/vsa_multishape/plan.md).
                 mk.take(p_last_link, s, at=(s, phase), owns=p_tail(s) + (
                     s_lower(s) + (s_upper(0, when=n_stream1 == 0) if s == 0 else ()) if cross_alias and last else ()))
-                # Port (b64.mma_plast): the last P fragment came from the softmax threads' tcgen05.st (plan.md).
+                # Port (b64.mma_plast): the last P fragment came from the softmax threads' tcgen05.st (records/vsa_multishape/plan.md).
                 txl.ptx.tcgen05.fence__after_thread_sync()
                 issue_pv_part(s, v0, 6, 8, acc[s])
 
@@ -1767,7 +1767,7 @@ def make_attention_kernel_blk64(
                     k = qk_gen[s]
                     # S[s]'s lower half; stream 0's first also its upper half, which no P of stream 1 uses.
                     mk.take(s_free_link, s * 2 + (k & 1), at=(s * 2 + (k & 1), (txl.if_then_else((k & 1) == 0, cbase[s * 2], cbase[s * 2 + 1]) + (k >> 1)) & 1), owns=s_lower(s) + (s_upper(s, when=k == 0) if s == 0 else ()))
-                    # Port (b64.mma_s_free): the softmax threads loaded S with tcgen05.ld (plan.md).
+                    # Port (b64.mma_s_free): the softmax threads loaded S with tcgen05.ld (records/vsa_multishape/plan.md).
                     txl.ptx.tcgen05.fence__after_thread_sync()
                     tok = iket_range("mma-issue-qk")
                     issue_qk(s, k0, k0p, k1, k1p)
@@ -1779,12 +1779,12 @@ def make_attention_kernel_blk64(
                     tok = iket_range("mma-wait-p")
                     mk.take(p_first_link, s, at=(s, spo_phase[s]), owns=p_head(s) + o_cols(s))
                     iket_end(tok)
-                    # Port (b64.mma_p): P and the rescaled O came from the softmax and correction threads (plan.md).
+                    # Port (b64.mma_p): P and the rescaled O came from the softmax and correction threads (records/vsa_multishape/plan.md).
                     txl.ptx.tcgen05.fence__after_thread_sync()
                     tok = iket_range("mma-issue-pv")
                     issue_pv(s, v0, v0p, v1, v1p, spo_phase[s])
                     # O; after the stream's second-to-last PV also the other stream's U, where its last P goes
-                    # (plan.md).
+                    # (records/vsa_multishape/plan.md).
                     commit(pv_done_link, s, o_cols(s) + s_upper(1 - s, when=(qk_gen[s] == txl.if_then_else(s == 0, n_stream0, n_stream1) - 1) & reuse_peer(s)))
                     release_piece(v1)
                     iket_end(tok)
@@ -1805,7 +1805,7 @@ def make_attention_kernel_blk64(
                     tok = iket_range("mma-wait-p")
                     mk.take(p_first_link, s, at=(s, spo_phase[s]), owns=p_head(s) + o_cols(s))
                     iket_end(tok)
-                    # Port (b64.mma_p2): P and the rescaled O came from the softmax and correction threads (plan.md).
+                    # Port (b64.mma_p2): P and the rescaled O came from the softmax and correction threads (records/vsa_multishape/plan.md).
                     txl.ptx.tcgen05.fence__after_thread_sync()
                     tok = iket_range("mma-issue")
                     issue_pv(s, v0, v0p, v1, v1p, spo_phase[s])
@@ -1827,7 +1827,7 @@ def make_attention_kernel_blk64(
                 tok = iket_range("mma-wait-p")
                 mk.take(p_first_link, s, at=(s, spo_phase[s]), owns=p_head(s) + o_cols(s))
                 iket_end(tok)
-                # Port (b64.mma_p3): P and the rescaled O came from the softmax and correction threads (plan.md).
+                # Port (b64.mma_p3): P and the rescaled O came from the softmax and correction threads (records/vsa_multishape/plan.md).
                 txl.ptx.tcgen05.fence__after_thread_sync()
                 issue_pv(s, v0, v0p, v1, v1p, spo_phase[s], last=True)
                 if cross_alias:
@@ -1926,7 +1926,7 @@ def make_attention_kernel_blk64(
 
             def consume(g, first, list_base):
                 tok = iket_range("sm-wait-s")
-                # Without cross aliasing the score commit carries O once a PV preceded it (plan.md).
+                # Without cross aliasing the score commit carries O once a PV preceded it (records/vsa_multishape/plan.md).
                 carried = () if first or cross_alias else o_cols(s, local_warp)
                 mk.take(score_full_link, s, at=(s, score_phase), owns=s_lower(s, local_warp) + s_upper(s, local_warp) + carried)
                 iket_end(tok)
@@ -1934,11 +1934,11 @@ def make_attention_kernel_blk64(
                     # The stream's last group of the task: S[s]'s lower half goes to the MMA with the last P.
                     last = (g >> 1) == txl.if_then_else(s == 0, n_stream0, n_stream1) - 1
                     reuse = last & reuse_peer(s)
-                # Port (b64.s_full): S was written by the QK the commit tracks (plan.md).
+                # Port (b64.s_full): S was written by the QK the commit tracks (records/vsa_multishape/plan.md).
                 txl.ptx.tcgen05.fence__after_thread_sync()
                 if not cross_alias:
                     # Port (b64.relay): the relay of the PV's completion to the correction's rescale (the statistics arrive
-                    # below) (plan.md).
+                    # below) (records/vsa_multishape/plan.md).
                     txl.ptx.tcgen05.fence__before_thread_sync()
                 tok_c = iket_range("sm-compute")
                 tok_a = iket_range("sm-ldmax")
@@ -1986,7 +1986,7 @@ def make_attention_kernel_blk64(
                         txl.assign(old_scale, txl.float32(1.0))
                 if cross_alias:
                     txl.ptx.tcgen05.wait__ld.sync.aligned()
-                    # Port (b64.s_free): the S loads are ordered before S is freed (plan.md).
+                    # Port (b64.s_free): the S loads are ordered before S is freed (records/vsa_multishape/plan.md).
                     txl.ptx.tcgen05.fence__before_thread_sync()
                     mk.give(s_free_link, s * 2 + ((g >> 1) & 1), at=(s * 2 + ((g >> 1) & 1),), owns=s_lower(s, local_warp, last == txl.bool(False)) + s_upper(s, local_warp, n_stream1 > 0))
                 iket_end(tok_a)
@@ -2004,7 +2004,7 @@ def make_attention_kernel_blk64(
                 negative_max = txl.local_scalar("float32")
                 txl.ptx.mul.f32(negative_max, max_safe, -scale_log2)
                 # Port (b64.pin_last): without cross aliasing the last fragment's FMAs follow its spo_empty arrive
-                # (plan.md).
+                # (records/vsa_multishape/plan.md).
                 for pair in range(64 if cross_alias else 48):
                     base_idx = pair * 2
                     packed(
@@ -2046,14 +2046,14 @@ def make_attention_kernel_blk64(
                                 )
                                 peer_par = peer_gen & 1
                                 mk.take(s_free_link, (1 - s) * 2 + peer_par, at=((1 - s) * 2 + peer_par, (txl.if_then_else(peer_par == 0, pbase[0], pbase[1]) + (peer_gen >> 1)) & 1), owns=s_upper(1 - s, local_warp, reuse == txl.bool(False)))
-                            # Port (b64.p_wait): the previous PV read P, the peer stream loaded its S (plan.md).
+                            # Port (b64.p_wait): the previous PV read P, the peer stream loaded its S (records/vsa_multishape/plan.md).
                             txl.ptx.tcgen05.fence__after_thread_sync()
                         tmem_store16(
                             packed_p, tmem_base + 64 + (1 - s) * 128 + fragment * 16 + row_hi
                         )
                         if fragment == 2:
                             txl.ptx.tcgen05.wait__st.sync.aligned()
-                            # Port (b64.p_publish): the stores are ordered before P is published (plan.md).
+                            # Port (b64.p_publish): the stores are ordered before P is published (records/vsa_multishape/plan.md).
                             txl.ptx.tcgen05.fence__before_thread_sync()
                             mk.give(p_first_link, s, at=(s,), owns=p_head(s, local_warp))
                 else:
@@ -2074,10 +2074,10 @@ def make_attention_kernel_blk64(
                         tmem_store16(packed_p, tmem_base + s * 128 + fragment * 16 + row_hi)
                         if fragment == 2:
                             txl.ptx.tcgen05.wait__st.sync.aligned()
-                            # Port (b64.p_publish2): the stores are ordered before P is published (plan.md).
+                            # Port (b64.p_publish2): the stores are ordered before P is published (records/vsa_multishape/plan.md).
                             txl.ptx.tcgen05.fence__before_thread_sync()
                             # Port (b64.pin_last): the last fragment's FMAs follow the arrive; a link's arrive returns
-                            # no state to pin them with (plan.md).
+                            # no state to pin them with (records/vsa_multishape/plan.md).
                             mk.give(p_first_link, s, at=(s,), owns=p_head(s, local_warp))
                             last_negative_max = txl.local_scalar("float32", init=negative_max)
                             for pair in range(48, 64):
@@ -2095,9 +2095,9 @@ def make_attention_kernel_blk64(
                                 )
                 txl.ptx.tcgen05.wait__st.sync.aligned()
                 if not cross_alias:
-                    # Port (b64.wait_ld): the next QK overwrites the S columns this thread loaded (plan.md).
+                    # Port (b64.wait_ld): the next QK overwrites the S columns this thread loaded (records/vsa_multishape/plan.md).
                     txl.ptx.tcgen05.wait__ld.sync.aligned()
-                # Port (b64.p_last): likewise for the last fragment (plan.md).
+                # Port (b64.p_last): likewise for the last fragment (records/vsa_multishape/plan.md).
                 txl.ptx.tcgen05.fence__before_thread_sync()
                 iket_end(tok_b)
                 txl.cuda.warp_sync()
@@ -2148,7 +2148,7 @@ def make_attention_kernel_blk64(
             c = warp - 8
             correction_task = mk.task("correction", cta)
             correction_task.__enter__()
-            # The accumulators, which the first spo_empty arrivals give the MMA, and the exchange staging (plan.md).
+            # The accumulators, which the first spo_empty arrivals give the MMA, and the exchange staging (records/vsa_multishape/plan.md).
             mk.take(launcher, role_id(3), owns=o_cols(0, c) + o_cols(1, c) + (W(xchg), R(q2k[:]), R(lens[:])))
             tid128 = tid & 127
             row_hi = txl.shift_left(txl.cast(c * 32, "uint32"), txl.uint32(16))
@@ -2163,7 +2163,7 @@ def make_attention_kernel_blk64(
 
             def o_free_arrive():
                 txl.ptx.tcgen05.wait__ld.sync.aligned()
-                # Port (b64.corr_free): the O loads are ordered before O is freed (plan.md).
+                # Port (b64.corr_free): the O loads are ordered before O is freed (records/vsa_multishape/plan.md).
                 txl.ptx.tcgen05.fence__before_thread_sync()
                 mk.give(p_first_link, 0, at=(0,), owns=o_cols(0, c))
                 with txl.if_(n_stream1 > 0), txl.then_():
@@ -2194,7 +2194,7 @@ def make_attention_kernel_blk64(
                 g = txl.local_scalar("int32", init=0)
                 with txl.while_(g < n_groups):
                     s = g & 1
-                    # Without cross aliasing O comes with the statistics from the stream's second group on (plan.md).
+                    # Without cross aliasing O comes with the statistics from the stream's second group on (records/vsa_multishape/plan.md).
                     mk.take(stats_link, s * 4 + c, at=(3 + s * 4 + c,), owns=stats_cells(s, c) + (() if cross_alias else o_cols(s, c, g >= 2)))
                     with txl.if_(g >= 2), txl.then_():
                         scale = ld_stats(s * 128 + tid128)
@@ -2202,7 +2202,7 @@ def make_attention_kernel_blk64(
                             mk.take(pv_done_link, s, at=(s, pv_corr_phase[s]), owns=o_cols(s, c))
                             txl.assign(pv_corr_phase[s], pv_corr_phase[s] ^ 1)
                         # Port (b64.corr_pv): O was written by the PV (cross_alias: its commit; otherwise relayed by the softmax's
-                        # statistics arrive) (plan.md).
+                        # statistics arrive) (records/vsa_multishape/plan.md).
                         txl.ptx.tcgen05.fence__after_thread_sync()
                         ballot = txl.local_scalar("uint32")
                         txl.ptx.vote_sync.ballot.b32(
@@ -2211,7 +2211,7 @@ def make_attention_kernel_blk64(
                         with txl.if_(ballot != 0), txl.then_():
                             tok = iket_range("corr-rescale")
                             rescale_o(s, scale)
-                            # Port (b64.corr_rescale): the rescale is ordered before O is freed (plan.md).
+                            # Port (b64.corr_rescale): the rescale is ordered before O is freed (records/vsa_multishape/plan.md).
                             txl.ptx.tcgen05.fence__before_thread_sync()
                             iket_end(tok)
                         mk.give(p_first_link, s, at=(s,), owns=o_cols(s, c))
@@ -2284,7 +2284,7 @@ def make_attention_kernel_blk64(
                 with txl.if_(n_stream1 > 0), txl.then_():
                     mk.take(oacc_full_link, 1, at=(1, oacc_phase), owns=o_cols(1, c))
                 iket_end(tok)
-                # Port (b64.corr_oacc): O was written by the PVs the commits track (plan.md).
+                # Port (b64.corr_oacc): O was written by the PVs the commits track (records/vsa_multishape/plan.md).
                 txl.ptx.tcgen05.fence__after_thread_sync()
                 txl.assign(oacc_phase, oacc_phase ^ 1)
                 tok = iket_range("corr-store")

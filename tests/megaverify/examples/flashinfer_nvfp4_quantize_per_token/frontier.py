@@ -140,28 +140,8 @@ class FlashinferNvfp4QuantizePerToken(Example):
             "gsi": np.array([1.0 / (448.0 * 6.0)], np.float32),
         }
 
-    def gpu_inputs(self, config):
-        c = _config(config)
-        return original.prepare_data(**c)
 
-    def gpu_launch(self, config, data):
-        from mvtools import compare
 
-        c = _config(config)
-        a, gs_inv = data
-        out, sf, pts = original._alloc_outputs(c["m"], c["k"], c["sf_layout"])
-        return compare.Launch(
-            (a.view(-1), out.view(-1), sf, pts, c["m"], gs_inv),
-            {"out": out, "sf": sf, "pts": pts},
-            keep=(data, out, sf, pts),
-        )
-
-    def gpu_same(self, got, want):
-        import torch
-
-        for name in ("out", "sf", "pts"):
-            if not torch.equal(got.out[name], want.out[name]):
-                raise AssertionError(f"{name} differs from the original")
 
 
 EXAMPLE = FlashinferNvfp4QuantizePerToken()

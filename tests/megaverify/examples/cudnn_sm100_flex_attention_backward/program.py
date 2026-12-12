@@ -31,7 +31,7 @@
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
 """cuDNN SM100 Flex Attention backward (the one-CTA kernel of original.py and the cooperative two-CTA kernels of
-original_2cta.py) decomposed into Tasks; see plan.md."""
+original_2cta.py) decomposed into Tasks; see records/cudnn_sm100_flex_attention_backward/plan.md."""
 
 import math
 
@@ -84,7 +84,7 @@ R, W, ADD = mk.permission.R, mk.permission.W, mk.permission.ADD
 
 
 def _bulk_copy(arena, dst, src, barrier):
-    """``_bulk_stats``'s copy; its arming arrive is the link's arm and give (plan.md)."""
+    """``_bulk_stats``'s copy; its arming arrive is the link's arm and give (records/cudnn_sm100_flex_attention_backward/plan.md)."""
     txl.ptx["cp.async.bulk.shared::cluster.global.mbarrier::complete_tx::bytes"](
         arena.ptr_to([dst]),
         src,
@@ -655,7 +655,7 @@ def get_kernel(*, backend_config=None, **config):
         assert pool.offset == 196
 
         launcher = mk.link()
-        # The load Tile's rings to the backward Task (plan.md): K travels with the first Q fill, V with the first dO
+        # The load Tile's rings to the backward Task (records/cudnn_sm100_flex_attention_backward/plan.md): K travels with the first Q fill, V with the first dO
         # fill. dkdv_full hands the epilogue Tile its staging (in the Q and dO buffers) and the dK/dV columns.
         q_full_link = mk.link(mk.contracts.Mbarrier, q_pipe.full)
         q_empty_link = mk.link(mk.contracts.Mbarrier, q_pipe.empty)
@@ -666,7 +666,7 @@ def get_kernel(*, backend_config=None, **config):
         sum_full_link = mk.link(mk.contracts.Mbarrier, sum_pipe.full)
         sum_empty_link = mk.link(mk.contracts.Mbarrier, sum_pipe.empty)
         dkdv_full_link = mk.link(mk.contracts.Mbarrier, dkdv_pipe.full)
-        # The roles' TMEM and shared hand-offs (plan.md).
+        # The roles' TMEM and shared hand-offs (records/cudnn_sm100_flex_attention_backward/plan.md).
         s_full_link = mk.link(mk.contracts.Mbarrier, s_pipe.full)
         s_empty_link = mk.link(mk.contracts.Mbarrier, s_pipe.empty)
         dp_full_link = mk.link(mk.contracts.Mbarrier, dp_pipe.full)
@@ -702,7 +702,7 @@ def get_kernel(*, backend_config=None, **config):
             mk.give(lse_empty_link, stage, at=(stage, 1), owns=W(lse_cells(stage)), completion="init")
         mk.give(do_empty_link, 0, at=(0, 1), owns=(), completion="init")
         mk.give(sum_empty_link, 0, at=(0, 1), owns=W(sum_cells), completion="init")
-        # The deterministic write orders (plan.md): each semaphore word counts the CTAs that have issued their
+        # The deterministic write orders (records/cudnn_sm100_flex_attention_backward/plan.md): each semaphore word counts the CTAs that have issued their
         # reductions into its rows; the host zeroes every word before the launch.
         dq_order = mk.link(mk.contracts.Counter, dq_semaphore) if deterministic else None
         deterministic_kv = deterministic and qhead_per_kvhead > 1
@@ -722,7 +722,7 @@ def get_kernel(*, backend_config=None, **config):
                         with txl.serial(kv_words, unroll=False) as word:
                             mk.give(order, word * kv_rounds, at=(word, 0), owns=(), completion="init")
 
-        # Its Tasks (plan.md); their launcher take ids: slots 0-11 for the CTA, 8 per edge after them.
+        # Its Tasks (records/cudnn_sm100_flex_attention_backward/plan.md); their launcher take ids: slots 0-11 for the CTA, 8 per edge after them.
         grid_x, grid_y = ((heads, 32) if p26_task_major_2d
                           else (total_tasks * heads, 1) if use_source_varlen_schedule
                           or use_source_varlen_nondet_schedule or fixed_task_major
@@ -736,7 +736,7 @@ def get_kernel(*, backend_config=None, **config):
         def edge_id(edge, kind):
             return take_id(12) + edge * txl.int32(8) + txl.int32(kind)
 
-        # Every thread reads the task's plan; each role then works in its own Task (plan.md).
+        # Every thread reads the task's plan; each role then works in its own Task (records/cudnn_sm100_flex_attention_backward/plan.md).
         backward = mk.task("backward", cta_index)
         backward.__enter__()
         plan_reads = ()
@@ -1020,7 +1020,7 @@ def get_kernel(*, backend_config=None, **config):
                     q_tx = txl.local_scalar("uint32", init=txl.uint32(tile_dim * 256))
                     with txl.if_(first), txl.then_():
                         txl.assign(q_tx, txl.uint32(tile_dim * 512))
-                    # Port: the source's arrive.expect_tx, as its expect_tx here and its arrive after the copies (plan.md).
+                    # Port: the source's arrive.expect_tx, as its expect_tx here and its arrive after the copies (records/cudnn_sm100_flex_attention_backward/plan.md).
                     mk.arm(q_full_link, edge, at=(q_prod.stage,), tx=q_tx)
                     with txl.if_(first), txl.then_():
                         mk.take(launcher, take_id(4), owns=R(box(
@@ -1080,7 +1080,7 @@ def get_kernel(*, backend_config=None, **config):
                     do_tx = txl.local_scalar("uint32", init=txl.uint32(tile_dim_v * 256))
                     with txl.if_(first), txl.then_():
                         txl.assign(do_tx, txl.uint32(tile_dim_v * 512))
-                    # Port: the source's arrive.expect_tx, as its expect_tx here and its arrive after the copies (plan.md).
+                    # Port: the source's arrive.expect_tx, as its expect_tx here and its arrive after the copies (records/cudnn_sm100_flex_attention_backward/plan.md).
                     mk.arm(do_full_link, edge, at=(do_prod.stage,), tx=do_tx)
                     with txl.if_(first), txl.then_():
                         mk.take(launcher, take_id(5), owns=R(box(
@@ -1141,7 +1141,7 @@ def get_kernel(*, backend_config=None, **config):
                 mk.take(sum_empty_link, count, at=(do_prod.stage, do_prod.phase ^ 1), owns=W(sum_cells))
 
         with r_mma:
-            # TMEM is allocated, published and deallocated outside the roles' Tasks (plan.md).
+            # TMEM is allocated, published and deallocated outside the roles' Tasks (records/cudnn_sm100_flex_attention_backward/plan.md).
             txl.ptx[TMEM_ALLOC](
                 txl.cuda.cvta_generic_to_shared(tmem_mailbox.ptr_to([0])), txl.uint32(TMEM_COLUMNS)
             )
@@ -1244,7 +1244,7 @@ def get_kernel(*, backend_config=None, **config):
                             owns=s_cols)
                     s_prod.advance()
 
-                    # dS comes with dP's columns, in TMEM and shared memory (plan.md).
+                    # dS comes with dP's columns, in TMEM and shared memory (records/cudnn_sm100_flex_attention_backward/plan.md).
                     mk.take(ds_full_link, ds_cons.stage, at=(ds_cons.stage, ds_cons.phase), owns=(ds_smem,) + dp_cols)
                     txl.ptx.tcgen05.fence__after_thread_sync()
                     _mma_tmem_chain(
@@ -2506,7 +2506,7 @@ def get_kernel_2cta(*, backend_config=None, **config):
         )
 
         launcher = mk.link()
-        # The deterministic write orders (plan.md): each semaphore word counts the clusters that have issued their
+        # The deterministic write orders (records/cudnn_sm100_flex_attention_backward/plan.md): each semaphore word counts the clusters that have issued their
         # reductions into its rows; the host zeroes every word before the launch.
         deterministic_kv = deterministic and qhead_per_kvhead > 1
         dq_order = mk.link(mk.contracts.Counter, dq_semaphore) if deterministic else None
@@ -2526,7 +2526,7 @@ def get_kernel_2cta(*, backend_config=None, **config):
                         with txl.serial(kv_words, unroll=False) as word:
                             mk.give(order, word * kv_rounds, at=(word, 0), owns=(), completion="init")
 
-        # The TMA rings are links between the roles of the cluster's Task (plan.md): each CTA's loader gives its own
+        # The TMA rings are links between the roles of the cluster's Task (records/cudnn_sm100_flex_attention_backward/plan.md): each CTA's loader gives its own
         # buffers (CTA 0's arms and arrives), the MMA takes both CTAs' and returns them by a multicast commit.
         # K, V and K^T travel with their rings' first fills; dkdv_full hands the epilogue its staging (K and V).
         q_full_link = mk.link(mk.contracts.Mbarrier, q_pipe.full, domain="cluster")
@@ -2546,7 +2546,7 @@ def get_kernel_2cta(*, backend_config=None, **config):
         dkdv_empty_link = mk.link(mk.contracts.Mbarrier, dkdv_pipe.empty, remote=0)
         # The dS exchange: ds_empty returns both CTAs' dS (and D128's exchange staging) to the compute warps, each
         # CTA's the half it writes in both CTAs; in D192 the staging aliases the dQ reduction staging, which dq_full
-        # hands to the reduce warps (plan.md).
+        # hands to the reduce warps (records/cudnn_sm100_flex_attention_backward/plan.md).
         ds_empty_link = mk.link(mk.contracts.Mbarrier, ds_pipe.empty, cta_group=2, cta_mask=3)
         dq_full_link = mk.link(mk.contracts.Mbarrier, dq_pipe.full, cta_group=2, cta_mask=3)
         # ds_full hands each CTA's directly stored dS half (and in D128 its exchange staging) to CTA 0's MMA;
@@ -2558,7 +2558,7 @@ def get_kernel_2cta(*, backend_config=None, **config):
         ds_exchange_link = mk.link(mk.contracts.Mbarrier, ds_full_cluster, remote=txl.int32(1) - rank)
         # Tensor Memory between the leader's MMA and each CTA's compute and reduce warps (the MMA's multicast commits,
         # the warps' arrivals on CTA 0's barrier), each CTA's LSE and sum rows from its loader, and in D192 the dQ
-        # staging (sdSx) from the reduce warps back to the compute warps (plan.md).
+        # staging (sdSx) from the reduce warps back to the compute warps (records/cudnn_sm100_flex_attention_backward/plan.md).
         s_full_link = mk.link(mk.contracts.Mbarrier, s_pipe.full, cta_group=2, cta_mask=3)
         s_empty_link = mk.link(mk.contracts.Mbarrier, s_pipe.empty, remote=0)
         dp_full_link = mk.link(mk.contracts.Mbarrier, dp_pipe.full, cta_group=2, cta_mask=3)
@@ -2577,7 +2577,7 @@ def get_kernel_2cta(*, backend_config=None, **config):
             return W((tmem_mailbox, 0, 128, lo, lo + txl.if_then_else(present, hi - lo, 0)),
                      **({"ctas": (0, 2)} if both else {}))
 
-        # Column ranges (plan.md): S, the part of S an S-release returns, P, dP (dS), what a dP-release returns, dQ.
+        # Column ranges (records/cudnn_sm100_flex_attention_backward/plan.md): S, the part of S an S-release returns, P, dP (dS), what a dP-release returns, dQ.
         if is_d192:
             s_cols, s_high, p_cols = (320, 448), (384, 448), (320, 384)
             dp_cols, dp_release, dq_cols = (384, 512), (320, 512), (416, 512)
@@ -2662,7 +2662,7 @@ def get_kernel_2cta(*, backend_config=None, **config):
             return mk.permission.each(cols // 4, lambda vec: W(
                 arena[at + vec * 2048 + warp[1] * txl.int32(512) : at + vec * 2048 + warp[1] * txl.int32(512) + 512]))
 
-        # One Task per cluster (plan.md); its launcher take ids: slots 0-15 for the cluster, 16 per edge after them.
+        # One Task per cluster (records/cudnn_sm100_flex_attention_backward/plan.md); its launcher take ids: slots 0-15 for the cluster, 16 per edge after them.
         grid_x = (heads * 2 if long_irregular_task_major_2d
                   else tasks * heads * 2 if fixed_gqa_task_major
                   else total_tasks * heads * 2 if use_source_varlen_nondet_schedule
@@ -2821,7 +2821,7 @@ def get_kernel_2cta(*, backend_config=None, **config):
                         with txl.if_(elected != txl.uint32(0)), txl.then_():
                             with txl.if_(rank == txl.int32(0)), txl.then_():
                                 # Port: the source's arrive.expect_tx, as its expect_tx here and its arrive after the
-                                # copies (plan.md).
+                                # copies (records/cudnn_sm100_flex_attention_backward/plan.md).
                                 mk.arm(q_full_link, edge192 * txl.int32(2), at=(q192_prod.stage,), tx=147456)
                             for feature_chunk in range(3):
                                 _issue_cluster_tma(
@@ -3020,7 +3020,7 @@ def get_kernel_2cta(*, backend_config=None, **config):
                     with txl.if_(elected != txl.uint32(0)), txl.then_():
                         with txl.if_(rank == txl.int32(0)), txl.then_():
                             # Port: the source's arrive.expect_tx, as its expect_tx here and its arrive after the
-                            # copies (plan.md).
+                            # copies (records/cudnn_sm100_flex_attention_backward/plan.md).
                             mk.arm(qt_full_link, edge - txl.int32(1), at=(qt_prod.stage,), tx=32768)
                         _issue_cluster_tma(
                             tma_g2s,
@@ -3379,7 +3379,7 @@ def get_kernel_2cta(*, backend_config=None, **config):
                         mk.give(dp_full_link, 0, at=(dp_prod.stage,), completion="tcgen05", owns=tm(dp_cols, both=True))
                     dp_prod.advance()
 
-                    # The first edge's S comes back whole: P and its upper half (plan.md).
+                    # The first edge's S comes back whole: P and its upper half (records/cudnn_sm100_flex_attention_backward/plan.md).
                     mk.take(s_empty_link, 0, at=(s_prod.stage, s_prod.phase ^ 1), owns=tm(s_cols, both=True))
                     txl.ptx.tcgen05.fence__after_thread_sync()
                     with txl.if_(elected != txl.uint32(0)), txl.then_():
@@ -3552,7 +3552,7 @@ def get_kernel_2cta(*, backend_config=None, **config):
                     if is_d192:
                         # P aliases S in D192, so release the S accumulator as
                         # soon as the TMEM reads have completed, before R2T P.
-                        # Port: the warp joins before its lane 0 returns the columns (plan.md).
+                        # Port: the warp joins before its lane 0 returns the columns (records/cudnn_sm100_flex_attention_backward/plan.md).
                         txl.ptx.bar.warp.sync(txl.uint32(0xFFFFFFFF))
                         with txl.if_(txl.lane_id() == txl.int32(0)), txl.then_():
                             mk.give(s_empty_link, edge, at=(s_cons.stage,), owns=tm(s_high), pred=True)
@@ -3560,11 +3560,11 @@ def get_kernel_2cta(*, backend_config=None, **config):
                     else:
                         # D128 publishes dS one iteration late because S and the
                         # exchanged dS lifetime overlap in its TMEM schedule.
-                        # Port: the warp joins before its lane 0 returns the columns (plan.md).
+                        # Port: the warp joins before its lane 0 returns the columns (records/cudnn_sm100_flex_attention_backward/plan.md).
                         txl.ptx.bar.warp.sync(txl.uint32(0xFFFFFFFF))
                         with txl.if_(edge > txl.int32(0)), txl.then_():
                             with txl.if_(txl.lane_id() == txl.int32(0)), txl.then_():
-                                # With S's upper half: its loads are done, and the dQ MMA rewrites it (plan.md).
+                                # With S's upper half: its loads are done, and the dQ MMA rewrites it (records/cudnn_sm100_flex_attention_backward/plan.md).
                                 mk.give(ds_full_link, edge - txl.int32(1), at=(ds_prod.stage,),
                                         owns=own_half() + (tm(s_high),))
                             ds_prod.advance()
@@ -3631,7 +3631,7 @@ def get_kernel_2cta(*, backend_config=None, **config):
                     with txl.if_(txl.lane_id() == txl.int32(0)), txl.then_():
                         mk.give(lse_empty_link, edge + txl.int32(1), at=(lse_cons.stage,), owns=R(lse_rows))
                     if not is_d192:
-                        # Port: the warp joins before its lane 0 returns the columns (plan.md).
+                        # Port: the warp joins before its lane 0 returns the columns (records/cudnn_sm100_flex_attention_backward/plan.md).
                         txl.ptx.bar.warp.sync(txl.uint32(0xFFFFFFFF))
                         with txl.if_(txl.lane_id() == txl.int32(0)), txl.then_():
                             # P; the first edge's S also its upper half (no earlier dS release carries it).
@@ -3714,7 +3714,7 @@ def get_kernel_2cta(*, backend_config=None, **config):
                                     for value_index in range(16):
                                         txl.assign(exchange[value_index], packed_ds[value_index])
                                 else:
-                                    # Port: this CTA's copy of the previous tile has read the staging (plan.md).
+                                    # Port: this CTA's copy of the previous tile has read the staging (records/cudnn_sm100_flex_attention_backward/plan.md).
                                     for group in range(4):
                                         base = group * 4
                                         txl.ptx.st.shared.v4.b32(
@@ -3734,7 +3734,7 @@ def get_kernel_2cta(*, backend_config=None, **config):
                                         )
                     txl.ptx["tcgen05.wait::st.sync.aligned"]()
                     txl.ptx.tcgen05.fence__before_thread_sync()
-                    # Port: the warp joins before its lane 0 returns the columns (plan.md).
+                    # Port: the warp joins before its lane 0 returns the columns (records/cudnn_sm100_flex_attention_backward/plan.md).
                     txl.ptx.bar.warp.sync(txl.uint32(0xFFFFFFFF))
                     with txl.if_(txl.lane_id() == txl.int32(0)), txl.then_():
                         mk.give(dp_empty_link, edge, at=(dp_cons.stage,), owns=tm(dp_release), pred=True)
@@ -3797,7 +3797,7 @@ def get_kernel_2cta(*, backend_config=None, **config):
                         txl.ptx[BULK_S2C](
                             remote_dst, arena.ptr_to([off_sdsx]), txl.uint32(16384), remote_bar
                         )
-                        # Port: the arming arrive follows the copy (plan.md).
+                        # Port: the arming arrive follows the copy (records/cudnn_sm100_flex_attention_backward/plan.md).
                         mk.give(ds_exchange_link, pair_id(edge, peer), at=(0,), completion="target", tx=16384,
                                 owns=(smem(off_sdsx, 16384),
                                       W(arena[off_sds + rank * txl.int32(16384) : off_sds + rank * txl.int32(16384)

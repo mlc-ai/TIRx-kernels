@@ -4,7 +4,7 @@
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
 """cuDNN SM100 DSA sparse attention backward (row statistics, main backward, dKV conversion, sink gradient)
-decomposed into Tasks; see plan.md."""
+decomposed into Tasks; see records/cudnn_sm100_dsa_sparse_attention_backward/plan.md."""
 
 import tirx_kernels.tirx_lite as txl
 
@@ -133,7 +133,7 @@ def _bwd_load(
                 p_qdo.full.buf.ptr_to([0]),
                 txl.uint64(0),
             )
-        # Port: the source arms qdo_full (arrive.expect_tx) before its copies (plan.md).
+        # Port: the source arms qdo_full (arrive.expect_tx) before its copies (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md).
         mk.give(qdo_full_link, 0, at=(0,), completion="target", tx=q_bytes + do_bytes, owns=qdo_smem)
 
     slot = token * num_head + head_block * block
@@ -426,7 +426,7 @@ def make_bwd_kernel(*, head_dim, num_head, dtype, max_topk, has_topk_length, bac
             tmem_hold = pool.alloc((1,), "int32", align=4)
 
             # The Q/dO, K, LSE and sum buffers and the dQ staging move between the Tasks of a CTA through links
-            # (plan.md).
+            # (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md).
             lse_full_link = mk.link(mk.contracts.Mbarrier, p_lse.full)
             lse_empty_link = mk.link(mk.contracts.Mbarrier, p_lse.empty)
             sum_full_link = mk.link(mk.contracts.Mbarrier, p_sum.full)
@@ -437,7 +437,7 @@ def make_bwd_kernel(*, head_dim, num_head, dtype, max_topk, has_topk_length, bac
             k_full_link = mk.link(mk.contracts.Mbarrier, p_k.full)
             k_empty_link = mk.link(mk.contracts.Mbarrier, p_k.empty)
             dq_full_link = mk.link(mk.contracts.Mbarrier, p_dq.full)
-            # The roles' TMEM and shared hand-offs (plan.md).
+            # The roles' TMEM and shared hand-offs (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md).
             dq_empty_link = mk.link(mk.contracts.Mbarrier, p_dq.empty)
             s_full_link = mk.link(mk.contracts.Mbarrier, p_s.full)
             s_empty_link = mk.link(mk.contracts.Mbarrier, p_s.empty)
@@ -450,7 +450,7 @@ def make_bwd_kernel(*, head_dim, num_head, dtype, max_topk, has_topk_length, bac
             dkv_full_link = mk.link(mk.contracts.Mbarrier, p_dkv.full)
             dkv_empty_link = mk.link(mk.contracts.Mbarrier, p_dkv.empty)
             # The reduce warps return a generation's dKV columns at its named barrier (288 threads): their
-            # bar.arrive, the MMA warp's bar.sync (plan.md); each barrier of the source is its own link.
+            # bar.arrive, the MMA warp's bar.sync (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md); each barrier of the source is its own link.
             dkv_done = {bar[0]: mk.link(mk.contracts.NamedBarrier, count=bar[1])
                         for bar in (BAR_T2R_DKV01_DONE, BAR_T2R_DKV4_DONE, BAR_T2R_DKV23_DONE)}
             staging_bytes = 2 * p_bytes + (p_bytes if tail else 0)
@@ -539,7 +539,7 @@ def make_bwd_kernel(*, head_dim, num_head, dtype, max_topk, has_topk_length, bac
                 )
 
             with r_mma:
-                # TMEM is allocated, published and deallocated outside the roles' Tasks (plan.md).
+                # TMEM is allocated, published and deallocated outside the roles' Tasks (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md).
                 txl.ptx.bar.sync(txl.uint32(BAR_TMEM_ALLOC[0]), txl.uint32(BAR_TMEM_ALLOC[1]))
                 tcol = txl.local_scalar("uint32")
                 txl.ptx.ld.shared.b32(tcol, tmem_hold.ptr_to([0]))
@@ -628,7 +628,7 @@ def make_bwd_kernel(*, head_dim, num_head, dtype, max_topk, has_topk_length, bac
                     mk.take(dkv_empty_link, st_dkv.stage, at=(st_dkv.stage, st_dkv.phase ^ 1), owns=())
                     with txl.if_(idx != tile_count - txl.int32(1)), txl.then_():
                         mk.take(dkv_done[war_gen_a[0]], 0, at=(war_gen_a[0],), owns=dkv23_cols)
-                    # Port: the reduce warps loaded the previous generation's columns (plan.md).
+                    # Port: the reduce warps loaded the previous generation's columns (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md).
                     txl.ptx.tcgen05.fence__after_thread_sync()
                     for j in range(2):
                         _gemm(
@@ -659,9 +659,9 @@ def make_bwd_kernel(*, head_dim, num_head, dtype, max_topk, has_topk_length, bac
 
                     if tail:
                         mk.take(dkv_done[BAR_T2R_DKV01_DONE[0]], 0, at=(BAR_T2R_DKV01_DONE[0],), owns=dkv01_cols)
-                        # Port: the stage's previous release, which barrier 7 already orders before (plan.md).
+                        # Port: the stage's previous release, which barrier 7 already orders before (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md).
                         mk.take(dkv_empty_link, st_dkv.stage, at=(st_dkv.stage, st_dkv.phase ^ 1), owns=())
-                        # Port: the reduce warps loaded dKV0, which dKV4 overwrites (plan.md).
+                        # Port: the reduce warps loaded dKV0, which dKV4 overwrites (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md).
                         txl.ptx.tcgen05.fence__after_thread_sync()
                         _gemm(
                             t_dkv4,
@@ -700,13 +700,13 @@ def make_bwd_kernel(*, head_dim, num_head, dtype, max_topk, has_topk_length, bac
                             pred=lane0,
                         )
 
-                    # The last tile's release keeps the dQ staging (plan.md).
+                    # The last tile's release keeps the dQ staging (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md).
                     mk.give(k_empty_link, 0, at=(0,), completion="tcgen05", pred=lane0,
                             owns=k_rest(idx == txl.int32(0)))
 
                     mk.take(dkv_done[war_gen_b[0]], 0, at=(war_gen_b[0],), owns=dkv4_cols if tail else dkv01_cols)
                     mk.take(dkv_empty_link, st_dkv.stage, at=(st_dkv.stage, st_dkv.phase ^ 1), owns=())
-                    # Port: the reduce warps loaded the columns generation B overwrites (plan.md).
+                    # Port: the reduce warps loaded the columns generation B overwrites (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md).
                     txl.ptx.tcgen05.fence__after_thread_sync()
                     for j in range(2):
                         _gemm(
@@ -795,7 +795,7 @@ def make_bwd_kernel(*, head_dim, num_head, dtype, max_topk, has_topk_length, bac
                 with txl.while_(idx >= txl.int32(0)):
                     mk.take(s_full_link, 0, at=(0, st_s.phase), owns=s_cols)
                     mk.take(p_empty_link, 0, at=(0, st_p.phase ^ 1), owns=p_smem)
-                    # Port: S was written by the MMA (plan.md).
+                    # Port: S was written by the MMA (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md).
                     txl.ptx.tcgen05.fence__after_thread_sync()
                     rs = txl.alloc_local([32], "float32")
                     txl.ptx["tcgen05.ld.sync.aligned.16x256b.x8.b32"](
@@ -848,7 +848,7 @@ def make_bwd_kernel(*, head_dim, num_head, dtype, max_topk, has_topk_length, bac
 
                     mk.take(dp_full_link, 0, at=(0, st_dp.phase), owns=dp_cols)
                     mk.take(ds_empty_link, 0, at=(0, st_ds.phase ^ 1), owns=ds_smem)
-                    # Port: dP was written by the MMA (plan.md).
+                    # Port: dP was written by the MMA (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md).
                     txl.ptx.tcgen05.fence__after_thread_sync()
                     rdp = txl.alloc_local([32], "float32")
                     txl.ptx["tcgen05.ld.sync.aligned.16x256b.x8.b32"](
@@ -876,7 +876,7 @@ def make_bwd_kernel(*, head_dim, num_head, dtype, max_topk, has_topk_length, bac
                     for i in range(16):
                         txl.ptx[_CVT_PACK[dtype]](rq[i], rdp[2 * i + 1], rdp[2 * i])
                     txl.ptx["tcgen05.wait::ld.sync.aligned"]()
-                    # Port: dP's loads are complete; dp_empty hands the columns back to the MMA (plan.md).
+                    # Port: dP's loads are complete; dp_empty hands the columns back to the MMA (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md).
                     txl.ptx.tcgen05.fence__before_thread_sync()
                     mk.give(dp_empty_link, 0, at=(0,), owns=dp_cols)
                     txl.ptx.bar.sync(
@@ -914,7 +914,7 @@ def make_bwd_kernel(*, head_dim, num_head, dtype, max_topk, has_topk_length, bac
                 epilogue = mk.task("dq_epilogue", cta)
                 epilogue.__enter__()
                 mk.take(dq_full_link, 0, at=(0, 0), owns=dq_payload)
-                # Port: dQ was written by the MMA (plan.md).
+                # Port: dQ was written by the MMA (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md).
                 txl.ptx.tcgen05.fence__after_thread_sync()
                 txl.ptx["fence.proxy.async.shared::cta"]()
                 t_dq_e = [
@@ -937,7 +937,7 @@ def make_bwd_kernel(*, head_dim, num_head, dtype, max_topk, has_topk_length, bac
                         )
                     txl.ptx["tcgen05.wait::ld.sync.aligned"]()
                     if i == 3 and not tail:
-                        # Port: the last dQ loads (d 512) are complete; barriers reach the deallocating warp (plan.md).
+                        # Port: the last dQ loads (d 512) are complete; barriers reach the deallocating warp (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md).
                         txl.ptx.tcgen05.fence__before_thread_sync()
                     for j in range(64):
                         qv = txl.local_scalar("uint16")
@@ -987,7 +987,7 @@ def make_bwd_kernel(*, head_dim, num_head, dtype, max_topk, has_topk_length, bac
                             *[rq4[8 * e + k] for k in range(8)], a4
                         )
                     txl.ptx["tcgen05.wait::ld.sync.aligned"]()
-                    # Port: the last dQ loads (dQ4) are complete; barriers reach the deallocating warp (plan.md).
+                    # Port: the last dQ loads (dQ4) are complete; barriers reach the deallocating warp (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md).
                     txl.ptx.tcgen05.fence__before_thread_sync()
                     dim_b = (rtid // txl.int32(32)) * txl.int32(16) + (
                         rtid % txl.int32(32)
@@ -1050,7 +1050,7 @@ def make_bwd_kernel(*, head_dim, num_head, dtype, max_topk, has_topk_length, bac
 
                 def columns_done(bar, cols):
                     """Port: the reduce warps' bar.sync on ``bar`` is a bar.arrive, their give of ``cols`` to the MMA
-                    warp (a give and its take belong to different Tiles; plan.md)."""
+                    warp (a give and its take belong to different Tiles; records/cudnn_sm100_dsa_sparse_attention_backward/plan.md)."""
                     mk.give(dkv_done[bar[0]], 0, at=(bar[0],), owns=cols)
                 rtid = txl.tid_in_role()
                 wg = rtid // txl.int32(128)
@@ -1153,12 +1153,12 @@ def make_bwd_kernel(*, head_dim, num_head, dtype, max_topk, has_topk_length, bac
                     mk.take(launcher, 7, owns=targets(r))
 
                     mk.take(dkv_full_link, st_r.stage, at=(st_r.stage, st_r.phase), owns=dkv01_cols)
-                    # Port: dKV0/1 were written by the MMA (plan.md).
+                    # Port: dKV0/1 were written by the MMA (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md).
                     txl.ptx.tcgen05.fence__after_thread_sync()
                     g0 = t2r(TMEM_DKV0_OFFSET)
                     g1 = t2r(TMEM_DKV1_OFFSET)
                     txl.ptx["tcgen05.wait::ld.sync.aligned"]()
-                    # Port: the dKV0/1 loads are complete; the barrier hands the columns back to the MMA (plan.md).
+                    # Port: the dKV0/1 loads are complete; the barrier hands the columns back to the MMA (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md).
                     txl.ptx.tcgen05.fence__before_thread_sync()
                     columns_done(BAR_T2R_DKV01_DONE, dkv01_cols)
                     reduce4(g0, r, 0)
@@ -1168,11 +1168,11 @@ def make_bwd_kernel(*, head_dim, num_head, dtype, max_topk, has_topk_length, bac
 
                     if tail:
                         mk.take(dkv_full_link, st_r.stage, at=(st_r.stage, st_r.phase), owns=dkv4_cols)
-                        # Port: dKV4 was written by the MMA (plan.md).
+                        # Port: dKV4 was written by the MMA (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md).
                         txl.ptx.tcgen05.fence__after_thread_sync()
                         g4 = t2r1(TMEM_DKV4_OFFSET)
                         txl.ptx["tcgen05.wait::ld.sync.aligned"]()
-                        # Port: the dKV4 loads are complete; the barrier hands the columns back to the MMA (plan.md).
+                        # Port: the dKV4 loads are complete; the barrier hands the columns back to the MMA (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md).
                         txl.ptx.tcgen05.fence__before_thread_sync()
                         columns_done(BAR_T2R_DKV4_DONE, dkv4_cols)
                         for i in range(8):
@@ -1199,12 +1199,12 @@ def make_bwd_kernel(*, head_dim, num_head, dtype, max_topk, has_topk_length, bac
                         st_r.advance()
 
                     mk.take(dkv_full_link, st_r.stage, at=(st_r.stage, st_r.phase), owns=dkv23_cols)
-                    # Port: dKV2/3 were written by the MMA (plan.md).
+                    # Port: dKV2/3 were written by the MMA (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md).
                     txl.ptx.tcgen05.fence__after_thread_sync()
                     g2 = t2r(dkv2_offset)
                     g3 = t2r(TMEM_DKV3_OFFSET)
                     txl.ptx["tcgen05.wait::ld.sync.aligned"]()
-                    # Port: the dKV2/3 loads are complete; the barrier hands the columns back to the MMA (plan.md).
+                    # Port: the dKV2/3 loads are complete; the barrier hands the columns back to the MMA (records/cudnn_sm100_dsa_sparse_attention_backward/plan.md).
                     txl.ptx.tcgen05.fence__before_thread_sync()
                     columns_done(war_gen_a, dkv23_cols)
                     reduce4(g2, r, 2)

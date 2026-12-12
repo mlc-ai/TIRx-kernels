@@ -22,7 +22,7 @@ R, W = mk.permission.R, mk.permission.W
 def _run_scheduler(clc, cbx, clc_full, clc_free):
     """``ClusterLaunchControlScheduler.run_scheduler`` with its handoffs declared, then CTA 0 takes the readers'
     release of the last response: no other CTA's arrival on CTA 0's ``sched_fin.empty`` may follow CTA 0's exit
-    (plan.md)."""
+    (records/gemm/plan.md)."""
     both = W(clc.clc_handle[:], ctas=(0, 2))
     with txl.if_(txl.cuda.elect_sync()), txl.then_():
         sa = txl.PipelineState(1, 0)
@@ -43,7 +43,7 @@ def _run_scheduler(clc, cbx, clc_full, clc_free):
                         mk.give(clc_full, item, at=(0,), completion="target", tx=16, owns=both)
                     with txl.else_():
                         mk.give(clc_full, item, at=(0,), completion="target", tx=16, owns=())
-            # The scheduler also reads the response it requested: a Tile of its own (plan.md).
+            # The scheduler also reads the response it requested: a Tile of its own (records/gemm/plan.md).
             with mk.task("schedule_read", (item, cbx)):
                 mk.take(clc_full, item, at=(0, sa.phase), owns=R(clc.clc_handle[:]))
                 sa.advance()

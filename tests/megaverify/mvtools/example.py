@@ -7,14 +7,13 @@
 
     check    each chosen checker on each frontier: clean, and its execution time within --timeout
     faults   each control on its frontiers: the mutant changed the kernel and the checker reports what it expects
-    gpu      on KCoral (or --local): every GPU case byte for byte against the original, every timed case against
-             the original and the original against itself; one request (one process) per example
+    gpu      on local GPUs: every GPU case runs the original's run_test on the program's kernel (Example.call)
+    bench    every benchmark case's time, the program's kernel against the original's, with the original's
+             run_bench, on one local GPU (--gpus) or KCoral (--kcoral) (mvtools/bench.py); report puts it in the
+             gpu rows
     cost     the cost model's inputs on the cost cases (or --frontiers, or a --sweep): every term's count, and with
              --times the floor and every term's time; each series' alpha and beta per term
-    report   the latest evidence of each mode into examples/<name>/report.csv, and a line per example
-    verdicts every frontier's and control's MK verdict into one file; --against an earlier one: what changed
-    perf     single-threaded instruction counts of representative frontiers against --baseline REV
-             (mvtools/regress.py: the gates of a checker change)
+    report   the latest evidence of each mode into examples/records/<name>/report.csv, and a line per example
 
 check and cost --times are timed: they run in --lanes pinned lanes of --lane-cpus CPUs each (the least-loaded
 physical cores when the run starts, kept for the whole run), one job per lane at a time, and only on a quiet machine
@@ -38,7 +37,7 @@ from mvtools import RESULTS, ROOT, save
 
 sys.path.insert(0, str(ROOT))
 
-COMMANDS = ("check", "faults", "gpu", "cost", "report", "verdicts", "perf")
+COMMANDS = ("check", "faults", "gpu", "bench", "cost", "report")
 SETUP_ALLOWANCE = 1800  # a job's process may trace and lower its kernels this long beyond its checkers' time
 
 
@@ -311,7 +310,7 @@ def main():
     parser.add_argument(
         "--unpinned",
         action="store_true",
-        help="check: run unpinned and without waiting for a quiet machine (verdicts; times unreliable)",
+        help="check: run unpinned and without waiting for a quiet machine (verdicts only; times unreliable)",
     )
     parser.add_argument(
         "--timeout", type=float, default=300, help="checker execution limit (s), tracing and lowering excluded"
@@ -325,7 +324,7 @@ def main():
         default=48,
         help="check: a timed job starts only below this 1-minute load, on idle lane CPUs",
     )
-    parser.add_argument("--jobs", type=int, help="cost, verdicts, perf: jobs at once (default: CPUs / threads per job)")
+    parser.add_argument("--jobs", type=int, help="cost: jobs at once (default: CPUs / threads per job)")
     parser.add_argument("--shape", nargs="+", help="cost: KEY=VALUE changes to the first small case (with --sweep)")
     parser.add_argument("--sweep", nargs="+", help="cost: KEY=V1,V2,... one series (several keys: equal lengths)")
     parser.add_argument(
@@ -339,60 +338,13 @@ def main():
         action="store_true",
         help="cost --times: also MK with one worker (which terms are serial); slow on large cases",
     )
-    parser.add_argument("--local", action="store_true", help="gpu: on a local GPU instead of KCoral")
-    parser.add_argument("--gpu", type=int, default=0, help="gpu --local: the GPU")
-    parser.add_argument("--requests", type=int, default=4, help="gpu: concurrent KCoral requests (one per example)")
     parser.add_argument(
-        "--rounds",
-        type=int,
-        default=4,
-        help="gpu: screen rounds (a row above 1.015 is measured again: 10 rounds, with its own noise floor)",
+        "--gpus", type=lambda text: [int(x) for x in text.split(",")], default=[0], help="gpu: the GPUs, e.g. 0,1,2"
     )
-    parser.add_argument(
-        "--calls", type=int, default=50, help="gpu: at most this many calls per measurement (fewer for long kernels)"
-    )
-    parser.add_argument(
-        "--chunk",
-        type=int,
-        help="gpu: cases per KCoral request (default 200; a request over the "
-        "server's budget is sent again as two halves)",
-    )
-    parser.add_argument(
-        "--changed",
-        action="store_true",
-        help="gpu: send only the cases whose generated CUDA, case, frontier.py or original.py changed "
-        "since the last GPU record; the others keep their rows (needs the local compile)",
-    )
-    parser.add_argument(
-        "--twins",
-        action="store_true",
-        help="gpu: also the original against an independently compiled copy of it, both positions",
-    )
+    parser.add_argument("--gpu-timeout", type=float, default=7200, help="gpu, bench: the limit of one process (s)")
+    parser.add_argument("--kcoral", action="store_true", help="bench: on KCoral (KCORAL_URL) instead of a local GPU")
+    parser.add_argument("--rounds", type=int, default=2, help="bench: rounds of ours, original, original, ours")
     parser.add_argument("--variant", type=Path, help="a file replacing program.py (one example)")
-    parser.add_argument("--against", type=Path, help="verdicts: an earlier verdicts-*.jsonl to compare with")
-    parser.add_argument("--baseline", help="perf: the revision to compare with (a git worktree of it is built)")
-    parser.add_argument(
-        "--times-from", type=Path, help="perf: the verdicts run whose times choose the frontiers (default: the latest)"
-    )
-    parser.add_argument("--per-example", type=int, default=3, help="perf: frontiers per example")
-    parser.add_argument(
-        "--max-seconds",
-        type=float,
-        default=60,
-        help="perf: only frontiers whose check took at most this long in the verdicts run",
-    )
-    parser.add_argument(
-        "--threshold",
-        type=float,
-        default=0.005,
-        help="perf: an example fails when its instructions grow by more than this fraction",
-    )
-    parser.add_argument(
-        "--perf-timeout", type=float, default=7200, help="perf: the limit of one single-threaded run (s)"
-    )
-    parser.add_argument(
-        "--repeat", type=int, default=2, help="perf: runs per frontier and tree (the least count is kept)"
-    )
     parser.add_argument("--worker", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.variant:
@@ -413,6 +365,10 @@ def main():
         from mvtools import gpu
 
         return gpu.cmd_gpu(names, args, _run_log("gpu"))
+    if args.command == "bench":
+        from mvtools import bench
+
+        return bench.cmd_bench(names, args, _run_log("bench"))
     from mvtools import cells
 
     specs = {n: cells.load(n) for n in names}
@@ -431,13 +387,6 @@ def main():
         args.frontiers = [
             c["label"] for n in names for c in specs[n].small if not args.frontiers or c["label"] in args.frontiers
         ]
-    if args.command in ("verdicts", "perf"):
-        from mvtools import regress
-
-        args.allowance = SETUP_ALLOWANCE
-        size = _pool_size(args, args.workers) if args.command == "verdicts" else _pool_size(args, 4)
-        command = regress.cmd_verdicts if args.command == "verdicts" else regress.cmd_perf
-        return command(names, specs, args, _run_log(args.command), size)
     return {"check": cmd_check, "faults": cmd_faults, "cost": cmd_cost}[args.command](names, specs, args)
 
 

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""NVFP4 GEMM (tirx_kernels/gemm/nvfp4_gemm.py) decomposed into tasks and links; see plan.md."""
+"""NVFP4 GEMM (tirx_kernels/gemm/nvfp4_gemm.py) decomposed into tasks and links; see records/nvfp4_gemm/plan.md."""
 
 import ml_dtypes
 import numpy as np
@@ -203,7 +203,7 @@ def make_kernel(M, N, KDIM, *, backend_config=None):
         txl.assign(pair_mask, pair_mask | (txl.int32(1) << pair_leader_rank))
         txl.assign(pair_mask, pair_mask | (txl.int32(1) << (pair_leader_rank + 1)))
 
-        # The links on the source's barriers (plan.md). Both CTAs' TMAs complete on the leader's full barriers; the
+        # The links on the source's barriers (records/nvfp4_gemm/plan.md). Both CTAs' TMAs complete on the leader's full barriers; the
         # MMA's commits multicast to both CTAs; the epilogues release the accumulator on the leader's copy, with
         # tcgen05 fences (the repair).
         launcher = mk.link()
@@ -558,7 +558,7 @@ def make_kernel(M, N, KDIM, *, backend_config=None):
                         )
 
             def release_accumulator():
-                """The repair (plan.md): the first thread returns the accumulator after the warpgroup barrier that
+                """The repair (records/nvfp4_gemm/plan.md): the first thread returns the accumulator after the warpgroup barrier that
                 follows every thread's loads; each thread fences its own loads before that barrier, and the first
                 thread fences around the barrier before it arrives (PTX 9.7.17.6.4.4, the composed example)."""
                 with txl.if_(tid_in_wg == 0), txl.then_():

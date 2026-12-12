@@ -9,7 +9,6 @@ five public entries (`entry`) at a small persistent grid."""
 from __future__ import annotations
 
 import importlib
-import types
 from dataclasses import replace
 
 import numpy as np
@@ -220,7 +219,6 @@ def _gpu_only():
 
 
 _GPU_ONLY = _gpu_only()
-_FRONTIER_LABELS = {c["label"] for c in _CHECKER_CASES + _PRESSURE_CASES}
 
 _DEEP_PAIR, _DEEP_SWAP, _DEEP_SINGLE = "dense_deep_pair", "dense_deep_swap", "dense_deep_single_acc"
 _PAIR_DEEP = {_DEEP_PAIR: "error", _DEEP_SWAP: "error"}
@@ -389,6 +387,10 @@ def _inputs(spec, m, n, k, *, groups_a=1, groups_b=1, groups_cd=1, sf_groups_a=1
 
 class DeepgemmSm100Fp8Fp4Gemm1d1d(Example):
     original, program = original, program
+
+    def gpu_entry(self, case):
+        """The entry's public module, whose run_test the GPU test runs."""
+        return _entry(case)
     backend = _OFFLINE_BACKEND
     meta = frozenset(['entry', 'release', 'rows', 'run_m'])
     small = _SMALL_CASES
@@ -398,7 +400,7 @@ class DeepgemmSm100Fp8Fp4Gemm1d1d(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/deepgemm_sm100_fp8_fp4_gemm_1d1d/plan.md).
     defects = (
         Defect('with_sf pair handoff at CTA scope (CTA 1 -> CTA 0 MMA)', kind='scope', ptx='8.7', control=None),
         Defect('tmem_empty pair handoff at CTA scope (CTA 1 -> CTA 0 MMA)', kind='scope', ptx='8.7', control=None),
@@ -456,31 +458,6 @@ class DeepgemmSm100Fp8Fp4Gemm1d1d(Example):
                 sf_rows = sum((x + 4 * gran - 1) // (4 * gran) for x in aligned)
             return _inputs(spec, values["M"], n, total, groups_cd=values["num_groups"], sf_rows=sf_rows, layout=layout)
         raise ValueError(entry)
-
-    def gpu_inputs(self, config):
-        """The entry's own operands (`prepare_data`; the config's seed, else 17 as the dense entry's `run_test`). The SM
-        count of a frontier shapes the kernel and its launch, not the operands; a masked frontier runs its rows."""
-        values = {key: value for key, value in _config(config).items() if key != "num_sms"}
-        data = _entry(config).prepare_data(**{"seed": 17, **values})
-        if config["entry"] == "m_masked" and config["label"] in _FRONTIER_LABELS:
-            # The frontier's masked rows (the checker's), not the entry's draw.
-            import torch
-
-            data["masked_m"].copy_(torch.tensor(config["rows"], dtype=torch.int32))
-        return data
-
-    def gpu_launch(self, config, data):
-        """The entry's own launch (`_tirx_launch`: TensorMaps encoded on the host) on a fresh output, holding C when the
-        kernel accumulates into it."""
-        import torch
-        from mvtools import compare
-
-        out = data["c"].clone() if data.get("c") is not None else torch.zeros_like(data["d"])
-        captured = []
-        recorder = types.SimpleNamespace(mod=lambda *args: captured.append(args))
-        launch = _entry(config)._tirx_launch({**data, "d": out}, _config(config), executable=recorder)
-        launch()
-        return compare.Launch(captured[0], {"d": out}, keep=(data, launch))
 
 
 EXAMPLE = DeepgemmSm100Fp8Fp4Gemm1d1d()

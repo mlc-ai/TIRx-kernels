@@ -12,7 +12,6 @@ import ml_dtypes
 import numpy as np
 
 from examples.support import aligned_zeros
-from mvtools import compare
 
 from examples.example import Defect, Example, Fault, covering
 from . import program
@@ -152,7 +151,7 @@ _GPU_ONLY = tuple(
 
 
 _FAULTS = {
-    # The repair (plan.md): every producer lane stores the gate and beta of the token to the same two cells, as the
+    # The repair (records/flashinfer_gdn_decode_fp32_mtp_warp/plan.md): every producer lane stores the gate and beta of the token to the same two cells, as the
     # source.
     'source_all_lanes_gate_store': Fault(
         '                            pred=txl.EQ(lane, txl.int32(0)),\n',
@@ -183,19 +182,16 @@ class FlashinferGdnDecodeFp32MtpWarp(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/flashinfer_gdn_decode_fp32_mtp_warp/plan.md).
     defects = (
         Defect('all 32 lanes store the same gate/beta shared cells', kind='same-value', ptx='8.7.1',
                control='source_all_lanes_gate_store'),
     )
 
-    def kernels(self, config):
+    def kernel(self, config):
         values = _config(config)
         analysis = {"_analysis_batch": values["batch"]} if "series" in config else {}
-        return (
-            program.get_kernel(**values, **analysis, backend_config=_OFFLINE_BACKEND),
-            original.get_kernel(**values, backend_config=_OFFLINE_BACKEND),
-        )
+        return program.get_kernel(**values, **analysis, backend_config=_OFFLINE_BACKEND)
 
     def checker_inputs(self, config):
         c = _config(config)
@@ -280,20 +276,7 @@ class FlashinferGdnDecodeFp32MtpWarp(Example):
             "batch": np.int32(batch),
         }
 
-    def gpu_inputs(self, config):
-        return _config(config)
 
-    def gpu_launch(self, config, values):
-        data = original.prepare_data(**values)
-        return compare.Launch(
-            original._tirx_args(data),
-            {
-                "state": data["tirx_state"],
-                "intermediate": data["tirx_intermediate"],
-                "output": data["tirx_output"],
-            },
-            keep=data,
-        )
 
 
 EXAMPLE = FlashinferGdnDecodeFp32MtpWarp()

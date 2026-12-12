@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""FlashInfer one-warp recurrent-KDA decode decomposed into Tasks; see plan.md."""
+"""FlashInfer one-warp recurrent-KDA decode decomposed into Tasks; see records/flashinfer_kda_decode_one_warp/plan.md."""
 
 from typing import Any
 

@@ -32,7 +32,7 @@ _SMALL_CASES = (
     case("bf16_dim64"),
     # dim 128: 8 steps, stages 0 and 1 used three times, stage 2 twice (S1).
     case("f32_dim128", state_dtype="float32", dim=128),
-    # int16: upstream Racecheck reports the original's same-warp scale race (plan.md); the program orders it.
+    # int16: upstream Racecheck reports the original's same-warp scale race (records/flashinfer_mamba_ssu_stp_vertical/plan.md); the program orders it.
     {**case("int16_scales", state_dtype="int16"), "expected_verdicts": {"racecheck": "error"}},
     {**case("int16_dst_indices", state_dtype="int16", has_dst_indices=True, index_dtype="int32"),
      "expected_verdicts": {"racecheck": "error"}},
@@ -117,7 +117,7 @@ _FAULTS = {
         "                        txl.ptx.cp.async_.bulk.wait_group.read(0)\n                    if READ_STATE:\n",
         "                    if READ_STATE:\n",
         {"f32_dim128": {"verdict": "error"}}),
-    # The port's warp barrier (plan.md): every lane's read of its row's scale, then lane 0's store of the new one.
+    # The port's warp barrier (records/flashinfer_mamba_ssu_stp_vertical/plan.md): every lane's read of its row's scale, then lane 0's store of the new one.
     "source_scale_race": Fault(
         "                        txl.cuda.warp_sync()\n",
         "",
@@ -225,22 +225,7 @@ class FlashinferMambaSsuStpVertical(Example):
             "pad_slot_id": np.int32(-1),
         }
 
-    def gpu_inputs(self, config):
-        return original.prepare_data(**_config(config))
 
-    def gpu_launch(self, config, data):
-        """The kernel updates the state (through its TensorMap), the scales and the output in place: each launch gets
-        its own copies and a TensorMap over its own state."""
-        from mvtools import compare
-
-        own = dict(data)
-        own["tirx_state_raw"] = data["tirx_state_raw"].clone()
-        own["tirx_output"] = data["tirx_output"].clone()
-        written = {"output": own["tirx_output"], "state": own["tirx_state_raw"]}
-        own["tirx_scale_raw"] = data["tirx_scale_raw"].clone()
-        written["state_scale"] = own["tirx_scale_raw"]
-        own["tensor_state"] = original._encode_state_tensor_map(own["tirx_state_raw"], data["spec"], data["state_stride"])
-        return compare.Launch(original._tirx_args(own), written, keep=own)
 
 
 EXAMPLE = FlashinferMambaSsuStpVertical()

@@ -280,7 +280,7 @@ _WAIT_LD = "txl.ptx.tcgen05.wait__ld.sync.aligned()"
 _PROXY = "txl.ptx.fence.proxy.async_.shared__cta()"
 
 _FAULTS = {
-    # ---- the repairs undone (plan.md) ----
+    # ---- the repairs undone (records/flashinfer_gdn_cp_prefill_sm100/plan.md) ----
     # 1. TMEM fences and load waits
     "utc_ready_no_fence": warned(_before("ready_full", _FENCE, (_F_UTC,)), 'W-tcgen'),
     "mn_m_init_no_fence": warned(_before("m_init_full", _FENCE, (_F_T,)), 'W-tcgen'),
@@ -394,7 +394,7 @@ _FAULTS.update({
     "mn_materialize_no_proxy_fence": _helper_without("_mn_opt_materialize_x", _PROXY, (_F_T,)),
 })
 
-# The links: one take per (kernel, mechanism) and one give per mechanism (plan.md, Frontiers). M/N and prefill share
+# The links: one take per (kernel, mechanism) and one give per mechanism (records/flashinfer_gdn_cp_prefill_sm100/plan.md, Frontiers). M/N and prefill share
 # the names of their K, V and T rings (both kernels' sites go together). Takes: T's TMA-filled K tile (`k_ready`)
 # and thread-filled beta (`beta_ready`); UTC's TMA-filled M stage (`m_full`), M stage a commit frees (`m_empty`), N
 # tile threads free (`n_empty`), TMEM threads hand to the MMA (`ready_full`) and a commit fills (`done_full`); M/N's
@@ -450,7 +450,7 @@ class FlashinferGdnCpPrefillSm100(Example):
     gpu_only = covering(original.CONFIGS, covered=small + large + pressure + bench,
                         view=lambda c: {k: v for k, v in c.items() if k in _FIELDS and k != "seed"})
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md changes 1-4).
+    # The original's defects the checker found (the port repairs them; records/flashinfer_gdn_cp_prefill_sm100/plan.md changes 1-4).
     defects = (
         Defect("TMEM handed over without tcgen05.fence::after_thread_sync after the waits that observe a commit or a "
                "peer's tcgen05.ld/st", kind="tcgen05", ptx="9.7.18.6.4.2", control="utc_done_take_no_fence"),
@@ -474,29 +474,8 @@ class FlashinferGdnCpPrefillSm100(Example):
     def checker_inputs(self, case):
         return chain_inputs(case)[1]
 
-    def gpu_inputs(self, case):
-        return original.prepare_data(**{k: v for k, v in case.items() if k in _FIELDS})
-
-    def gpu_launch(self, case, data):
-        """One side's four launches on ``data``'s inputs: fresh (zeroed) workspaces and outputs and their TensorMaps,
-        built by the original's own host code."""
-        import torch
-
-        from mvtools import compare
-
-        fresh = dict(data)
-        for name in _WRITTEN + ("descriptor_workspace",):
-            fresh[name] = torch.zeros_like(data[name])
-        fresh["mn_tensor_maps"] = original._build_mn_tensor_maps(fresh)
-        if fresh["spec"]["FIXUP_KIND"] != "fixup_simt_row4":
-            fresh["fixup_tensor_maps"] = original._build_fixup_tensor_maps(fresh)
-        fresh["prefill_tensor_maps"] = original._build_prefill_tensor_maps(fresh)
-        args = original._stage_args(fresh)
-        stages = (args["t_precompute"], args["mn_precompute"], args["fixup"], args["prefill"])
-        return compare.Launch(stages, {name: fresh[name] for name in _WRITTEN}, keep=fresh)
 
 
-# Everything the chain writes, compared byte for byte (the descriptor workspace holds addresses).
-_WRITTEN = ("t", "transfer", "local_state", "fixed_state", "initial_state_workspace", "output", "final_state")
+
 
 EXAMPLE = FlashinferGdnCpPrefillSm100()

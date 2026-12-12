@@ -131,7 +131,7 @@ _FAULTS = {
         "out_box = (o_map, (0, d), (t0, t1), (head, head + 1), (batch_idx, batch_idx + 1))",
         "out_box = (o_map, (0, d), (t0, t1 - 1), (head, head + 1), (batch_idx, batch_idx + 1))",
         {"d128_mha_sq257": {"verdict": "error"}}),
-    # ---- the repairs (plan.md, changes 2 and 3), further sites ----
+    # ---- the repairs (records/cudnn_sm100_bsa_forward_blk128/plan.md, changes 2 and 3), further sites ----
     # The softmax frees the score columns (spo_empty) without tcgen05.fence::before_thread_sync.
     "no_score_free_fence": warned(Fault(
         """                                txl.ptx.tcgen05.wait__ld.sync.aligned()
@@ -188,7 +188,6 @@ _FAULTS = {
 
 
 _LARGE_LABELS = {c["label"] for c in _LARGE_CASES}
-_FRONTIER_LABELS = {c["label"] for c in _CHECKER_CASES + _PRESSURE_CASES}
 
 
 class CudnnSm100BsaForwardBlk128(Example):
@@ -202,7 +201,7 @@ class CudnnSm100BsaForwardBlk128(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/cudnn_sm100_bsa_forward_blk128/plan.md).
     defects = (
         Defect('no tcgen05.fence::after_thread_sync after TMEM handoff waits', kind='tcgen05', ptx='9.7.17.6.4', control='no_score_fence'),
         Defect('no tcgen05.fence::before_thread_sync before TMEM-handoff arrives', kind='tcgen05', ptx='9.7.17.6.4', control='no_score_free_fence'),
@@ -255,33 +254,6 @@ class CudnnSm100BsaForwardBlk128(Example):
 
     def checker_options(self, config):
         return {} if config["sms"] is None else {"num_sm": config["sms"]}
-
-    def gpu_inputs(self, config):
-        """The original's inputs; a frontier (checker or pressure case) runs the checker's Q, K, V and block metadata
-        (the scores decide which blocks rescale, the metadata each item's blocks), so the GPU runs what MK checked."""
-        import torch
-
-        data = original.prepare_data(**_config(config))
-        if config["label"] in _FRONTIER_LABELS:
-            x = self.checker_inputs(config)
-            for name in ("q", "k", "v", "block_index", "block_nums", "block_sizes"):
-                tensor = data[name]
-                raw = torch.from_numpy(np.ascontiguousarray(x[name]).reshape(-1).view(np.uint8).copy())
-                tensor.copy_(raw.view(tensor.dtype).reshape(tensor.shape))
-        return data
-
-    def gpu_launch(self, config, data):
-        import torch
-
-        from mvtools import compare
-
-        out = {"out": torch.full_like(data["tirx"]["out"], float("nan")),
-               "lse": torch.full_like(data["tirx"]["lse"], 12345.25)}
-        args = (data["q"].reshape(-1), data["k"].reshape(-1), data["v"].reshape(-1), out["out"].reshape(-1),
-                out["lse"].reshape(-1), data["block_index"].reshape(-1), data["block_sizes"].reshape(-1),
-                data["block_nums"].reshape(-1), data["config"]["kv_blocks"],
-                data["softmax_scale"] * original._LOG2_E)
-        return compare.Launch(args, out, keep=(data, out))
 
 
 EXAMPLE = CudnnSm100BsaForwardBlk128()

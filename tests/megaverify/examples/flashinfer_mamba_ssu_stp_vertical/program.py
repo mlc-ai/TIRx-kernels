@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""FlashInfer selective-state-update STP vertical kernel decomposed into Tasks; see plan.md."""
+"""FlashInfer selective-state-update STP vertical kernel decomposed into Tasks; see records/flashinfer_mamba_ssu_stp_vertical/plan.md."""
 
 from typing import Any
 
@@ -104,7 +104,7 @@ def get_kernel(*, backend_config=None, **kwargs: Any):
         empty = txl.MBarrier(smem, 3)
         full = txl.MBarrier(smem, 3)
         consumers_ready = txl.MBarrier(smem, 1)
-        # Port (plan.md): each ring barrier counts only its givers (the source also counted its own waiter's arrival).
+        # Port (records/flashinfer_mamba_ssu_stp_vertical/plan.md): each ring barrier counts only its givers (the source also counted its own waiter's arrival).
         empty.init(128)
         full.init(1)
         consumers_ready.init(128)
@@ -501,7 +501,7 @@ def get_kernel(*, backend_config=None, **kwargs: Any):
                         # Unlike the simple kernel, the frozen vertical source has no
                         # standalone __syncwarp between max reduction and broadcast.
                         # Port: the simple kernel's warp_sync, so that every lane's read of s_scale[row_d] is ordered
-                        # before lane 0 stores the row's new scale (plan.md).
+                        # before lane 0 stores the row's new scale (records/flashinfer_mamba_ssu_stp_vertical/plan.md).
                         txl.cuda.warp_sync()
                         txl.assign(
                             new_state_max, _simple._shfl_idx_f32(new_state_max, txl.int32(0))

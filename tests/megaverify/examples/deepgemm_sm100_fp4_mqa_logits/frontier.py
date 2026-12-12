@@ -58,7 +58,7 @@ _SMALL_CASES = (
     # Query blocks 0 and 2 have no key (the MMA warp returns their Q stage and copies no Q scales), 1 and 3 one KV
     # block; block 3 reuses the Q stage of the empty block 0 and waits for block 1's last commit, as block 2 did.
     # Upstream racecheck on the original: block 0's unconditional Q-scale copy and block 1's overwrite the TMEM
-    # columns with no completion between them (plan.md change 2).
+    # columns with no completion between them (records/deepgemm_sm100_fp4_mqa_logits/plan.md change 2).
     {**case("q8_empty_even", seq_len=8, rows="empty_even"), "expected_verdicts": {"racecheck": "error"}},
     # Partial last query block (7 = 3 x 2 + 1 queries; the Q, scale and weight boxes overhang) and KV block
     # (300 = 256 + 44 keys) on two CTAs.
@@ -66,7 +66,7 @@ _SMALL_CASES = (
     # BF16 logits (32 heads do not trace: the TMEM loads take 32 columns, the original's as well).
     case("bf16", seq_len=8, logits_dtype="bfloat16"),
     # Compressed logits store a row after the next row's loads and release the accumulator after that store
-    # (plan.md change 3): 4 KV blocks, 8 TMEM fills.
+    # (records/deepgemm_sm100_fp4_mqa_logits/plan.md change 3): 4 KV blocks, 8 TMEM fills.
     case("compressed_kv1024", seq_len_kv=1024, compressed_logits=True),
 )
 # The benchmark's per-CTA work on one CTA: 4096 queries on 148 SMs are 14 query blocks a CTA, up to 32 KV blocks each.
@@ -96,7 +96,6 @@ def _params(c):
 # pair of the schedule's parameters (queries, keys, causal or CP schedule) and the logits layout (the release order).
 _GPU_ONLY = covering(original.CONFIGS, pairs=("seq_len", "seq_len_kv", "disable_cp", "compressed_logits"),
                      covered=_CHECKER_CASES + _PRESSURE_CASES + _GPU_BENCH_CASES, view=_params)
-_FRONTIER_LABELS = {c["label"] for c in _CHECKER_CASES + _PRESSURE_CASES}
 
 
 def _config(config):
@@ -191,7 +190,7 @@ class DeepgemmSm100Fp4MqaLogits(Example):
     cost = _COST_CASES
     bench = _GPU_BENCH_CASES
     faults = _FAULTS
-    # The original's defects the checker found (the port repairs them; plan.md).
+    # The original's defects the checker found (the port repairs them; records/deepgemm_sm100_fp4_mqa_logits/plan.md).
     defects = (
         Defect('no tcgen05 fences on tmem_full/tmem_empty handoffs', kind='tcgen05', ptx='9.7.17.6.4', control='no_accumulator_fence'),
         Defect('untracked Q-scale tcgen05.cp for block with no KV blocks', kind='async', ptx='9.7.17.6.2', control='unconditional_sfq_copy', upstream='racecheck'),
@@ -238,28 +237,6 @@ class DeepgemmSm100Fp4MqaLogits(Example):
 
     def checker_options(self, config):
         return {"num_sm": config["num_sms"]}
-
-    def gpu_inputs(self, config):
-        """The original's inputs; a frontier (checker or pressure case) takes the key ranges MK checked."""
-        import torch
-
-        data = original.prepare_data(**_config(config))
-        if config["label"] in _FRONTIER_LABELS:
-            start, end = _rows(config)
-            data["cu_seq_len_k_start"].copy_(torch.from_numpy(start))
-            data["cu_seq_len_k_end"].copy_(torch.from_numpy(end))
-            data["max_seqlen_k"] = int((end - start).max()) if config["compressed_logits"] else 0
-        return data
-
-    def gpu_launch(self, config, data):
-        from mvtools import compare
-
-        spec = data["config"]
-        maps = original._build_tirx_tensor_maps(data)
-        logits = original._allocate_logits(spec, data["max_seqlen_k"])
-        args = (spec.seq_len, spec.seq_len_kv, data["max_seqlen_k"], logits.stride(0), data["cu_seq_len_k_start"].view(-1), data["cu_seq_len_k_end"].view(-1),
-                logits.view(-1), *(m.ptr for m in maps))
-        return compare.Launch(args, {"logits": logits}, keep=(data, maps, logits))
 
 
 EXAMPLE = DeepgemmSm100Fp4MqaLogits()

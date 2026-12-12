@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0 AND MIT
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""FlashMLA sparse prefill head128 small-topk phase 1 decomposed into tasks; see plan.md."""
+"""FlashMLA sparse prefill head128 small-topk phase 1 decomposed into tasks; see records/flashmla_sparse_prefill_head128_small_topk_phase1/plan.md."""
 
 import copy
 import math
@@ -226,7 +226,7 @@ def make_kernel(
         )
         k_smem_gemm = buffer_12.view(4, 64, 256)
 
-        # ---- links on the source's barriers (plan.md) ----
+        # ---- links on the source's barriers (records/flashmla_sparse_prefill_head128_small_topk_phase1/plan.md) ----
         launcher = mk.link()
 
         def committed(bar):
@@ -433,7 +433,7 @@ def make_kernel(
 
         initialize_protocol()
 
-        # The launch's gives of the pre-completed first phases (plan.md): on CTA 0's barrier for the pair's Tensor
+        # The launch's gives of the pre-completed first phases (records/flashmla_sparse_prefill_head128_small_topk_phase1/plan.md): on CTA 0's barrier for the pair's Tensor
         # Memory, on each CTA's own barrier for its shared memory.
         leader = cta_idx == 0
         mk.give(tq_ready_l, 0, at=(0, 1), owns=tm(256, 128, group=True, active=leader), completion="init")
@@ -461,7 +461,7 @@ def make_kernel(
             output_scale = txl.local_scalar("float32")
             txl.ptx.ld.shared.f32(output_scale, rowwise_li_buf.ptr_to([idx_in_warpgroup % 64]))
             mk.give(li_empty_l, 0, at=(0,), owns=scale_read)
-            # Port: the take's tcgen05.fence::after_thread_sync before the O loads (plan.md).
+            # Port: the take's tcgen05.fence::after_thread_sync before the O loads (records/flashmla_sparse_prefill_head128_small_topk_phase1/plan.md).
             mk.take(q_released_l, 0, at=(0, output_epoch), owns=tm(0, 256, warp=warp_idx))
             txl.ptx.tcgen05.fence__after_thread_sync()
             if launch_dependents:
@@ -489,7 +489,7 @@ def make_kernel(
                         with txl.if_(txl.cuda.elect_sync()), txl.then_():
                             mk.give(tq_consumed_l, 0, at=(0,), owns=(), completion="thread")
                 with txl.if_(epi_k == 3), txl.then_():
-                    # Port: the last O loads are fenced before the arrival (plan.md).
+                    # Port: the last O loads are fenced before the arrival (records/flashmla_sparse_prefill_head128_small_topk_phase1/plan.md).
                     txl.ptx["tcgen05.fence::before_thread_sync"]()
                     mk.give(t_out_empty_l, 0, at=(0,), owns=tm(0, 256, warp=warp_idx))
 
@@ -562,7 +562,7 @@ def make_kernel(
                 txl.ptx["cp.async.bulk.commit_group"]()
                 if launch_dependents:
                     with txl.if_(txl.cuda.elect_sync()), txl.then_():
-                        # Port: the last stores complete before the output returns to the launch (plan.md).
+                        # Port: the last stores complete before the output returns to the launch (records/flashmla_sparse_prefill_head128_small_topk_phase1/plan.md).
                         txl.ptx["cp.async.bulk.wait_group"](0)
                         mk.give(launcher, 0, owns=stored_boxes)
                         mk.give(launcher, 1, owns=q_all())
@@ -690,7 +690,7 @@ def make_kernel(
                     signal_q_consumed=False,
                     launch_dependents=True,
                 )
-            # Port: the deallocation moves after the final cluster_sync (plan.md).
+            # Port: the deallocation moves after the final cluster_sync (records/flashmla_sparse_prefill_head128_small_topk_phase1/plan.md).
             txl.cuda.iket.range_end(q_o_token[0])
 
         def kv_gather():
@@ -728,7 +728,7 @@ def make_kernel(
                                     owns=kv_piece(k_pipe.stage, wg1_warp_idx))
                             # The gathered rows' source windows stay with this lane (it never observes the copies).
                             mk.take(launcher, reader_id, owns=gather_source(cur_indices))
-                            # Port (plan.md): the stage's arm, which the source's MMA thread made before its wait, by the
+                            # Port (records/flashmla_sparse_prefill_head128_small_topk_phase1/plan.md): the stage's arm, which the source's MMA thread made before its wait, by the
                             # leader's first loader warp before its copies; the MMA only waits (a give and its take
                             # belong to different Tile occurrences).
                             with txl.if_(txl.And(cta_idx == 0, wg1_warp_idx == 0)), txl.then_():
@@ -1035,7 +1035,7 @@ def make_kernel(
             jobs = CLCJobScheduler()
             index_pipe = txl.PipelineState(4, phase=0)
             # Each thread's exchange slots and maximum cell, and for threads >= 64 their own row-sum cell, from the
-            # launch; they rotate through the pair and row-sum barriers (plan.md).
+            # launch; they rotate through the pair and row-sum barriers (records/flashmla_sparse_prefill_head128_small_topk_phase1/plan.md).
             peer_max = W(rowwise_max_buf[txl.bitwise_xor(idx_in_warpgroup, 64):txl.bitwise_xor(idx_in_warpgroup, 64) + 1])
             own_max = W(rowwise_max_buf[idx_in_warpgroup:idx_in_warpgroup + 1])
             upper = idx_in_warpgroup >= 64
@@ -1366,7 +1366,7 @@ def make_kernel(
 
         txl.cuda.cluster_sync()
         # Port: warp 0 deallocates after the cluster barrier, which orders both CTAs' Tensor Memory accesses
-        # before it (plan.md); the source deallocates at the end of q_load_output.
+        # before it (records/flashmla_sparse_prefill_head128_small_topk_phase1/plan.md); the source deallocates at the end of q_load_output.
         with txl.if_(warp_idx == 0), txl.then_():
             txl.ptx["tcgen05.dealloc.cta_group::2.sync.aligned.b32"](
                 txl.uint32(0), txl.uint32(512)

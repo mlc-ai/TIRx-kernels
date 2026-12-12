@@ -1142,7 +1142,7 @@ def _make_gdn_decode_fp32_mtp_warp(
             with mk.task("publish_inputs", (linear_cta, tid)):
                 mk.take(launcher, 5000, owns=published)
                 mk.give(inputs_ready, 0, at=(0,), owns=published)
-            # The CTA barrier's acquire: a give and its take belong to different Tiles (plan.md).
+            # The CTA barrier's acquire: a give and its take belong to different Tiles (records/flashinfer_gdn_decode_fp32_mtp_warp/plan.md).
             with mk.task("acquire_inputs", (linear_cta, tid)):
                 mk.take(inputs_ready, 0, at=(0,), owns=inputs)
                 mk.give(launcher, 5000, owns=inputs)

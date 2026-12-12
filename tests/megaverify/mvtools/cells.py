@@ -189,7 +189,7 @@ def work(job, workers):
     kind = job["kind"]
     if kind == "check":
         case = _case(spec, job["frontier"])
-        program = spec.kernels(case)[0]
+        program = spec.kernel(case)
         cells = []
         for checker in job["checkers"]:
             if checker == MK:
@@ -213,7 +213,7 @@ def work(job, workers):
         return {**job, "status": "completed", "cells": cells}
     if kind == "faults":
         case = _case(spec, job["frontier"])
-        baseline = spec.kernels(case)[0]
+        baseline = spec.kernel(case)
         cells = []
         for label in job["faults"]:
             fault = next(f for f in spec.FAULTS if f["label"] == label)
@@ -252,7 +252,7 @@ def work(job, workers):
         return {**job, "status": "completed", "cells": cells}
     if kind == "cost":
         case = job.get("case") or _case(spec, job["frontier"], "COST_CASES")
-        kernel = spec.kernels(case)[0]
+        kernel = spec.kernel(case)
         out = {**job, "status": "completed", "series": case.get("series", ""), "size": case.get("size")}
         if job.get("times"):
             from tirx_harness.megaverify.check import interp

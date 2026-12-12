@@ -74,39 +74,6 @@ _GPU_ONLY = covering(original.CONFIGS, pairs=("partial_dtype", "temperature", "s
 # alone would miss it.
 _GPU_ONLY += tuple(c for c in original.CONFIGS if c["label"] == "corr_topk32_s8192_qh4_t32" and c not in _GPU_ONLY)
 
-_FRONTIER_LABELS = {c["label"] for c in _CHECKER_CASES + _PRESSURE_CASES}
-_TORCH = {"float32": "float32", "float16": "float16", "bfloat16": "bfloat16", "float8_e4m3": "uint8"}
-
-
-def _upload(config, x):
-    """The checker inputs ``x`` as the original's ``prepare_data`` gives them (what ``make_outputs`` and ``tirx_args``
-    read), on the GPU."""
-    import torch
-
-    def device(array, dtype):
-        array = np.ascontiguousarray(array).reshape(-1)
-        return torch.from_numpy(array.view(np.uint8).copy()).cuda().view(getattr(torch, dtype))
-
-    total_q, head_kv, qpk = int(x["total_q"]), config["head_kv"], config["qhead_per_kv"]
-    return {
-        "config": _config(config),
-        "o_partial": device(x["o_partial"], _TORCH[config["partial_dtype"]]),
-        "lse_partial": device(x["lse_partial"], "float32"),
-        "lse_temperature_partial": device(x["lse_temperature_partial"], "float32") if config["temperature"] else None,
-        "split_counts": device(x["split_counts"], "int32").reshape(total_q, head_kv),
-        "output_scale": device(x["output_scale_ptr"], "float32") if config["output_scale"] else None,
-        "seqused_q": device(x["seqused_q"], "int32") if config["seqused"] else None,
-        "cu_seqlens_q": device(x["cu_seqlens"], "int32"),
-        "seqlens_q": list(config["seqlens"]),
-        "topk": config["topk"],
-        "total_q": total_q,
-        "head_q": head_kv * qpk,
-        "head_kv": head_kv,
-        "qhead_per_kv": qpk,
-        "num_batches": len(config["seqlens"]),
-        "partial_dtype": config["partial_dtype"],
-        "temperature": config["temperature"],
-    }
 
 
 _FAULTS = {
@@ -146,8 +113,6 @@ _FAULTS = {
         "owns += (W(o_out[at : at + txl.if_then_else(idx < max_idx, OUT_ELEMS - 1, 0)]),)",
         {"bf16_output_scale": {"verdict": "error"}}),
 }
-
-
 
 
 class MsaSparseAttenFwdCombine(Example):
@@ -210,19 +175,6 @@ class MsaSparseAttenFwdCombine(Example):
             "head_div_s1": np.int32(s1),
             "head_div_s2": np.int32(s2),
         }
-
-    def gpu_inputs(self, config):
-        """A frontier (checker or pressure case) runs its checker inputs (batch lengths, split counts, partials); the
-        other cases the original's ``prepare_data``."""
-        if config["label"] in _FRONTIER_LABELS:
-            return _upload(config, self.checker_inputs(config))
-        return original.prepare_data(**_config(config))
-
-    def gpu_launch(self, config, data):
-        from mvtools import compare
-
-        outputs = original.make_outputs(data)
-        return compare.Launch(original.tirx_args(data, outputs), outputs, keep=(data, outputs))
 
 
 EXAMPLE = MsaSparseAttenFwdCombine()

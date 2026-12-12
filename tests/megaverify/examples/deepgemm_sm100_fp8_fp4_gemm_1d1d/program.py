@@ -4,7 +4,7 @@
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
 """DeepGEMM SM100 FP8/FP4 1D1D GEMM (the five public entries' shared kernel) decomposed into Tasks; see
-plan.md."""
+records/deepgemm_sm100_fp8_fp4_gemm_1d1d/plan.md."""
 
 import tirx_kernels.tirx_lite as txl
 
@@ -400,7 +400,7 @@ def build_kernel(spec: GemmSpec, *, backend_config=None):
         smem.commit(spec.smem_size)
 
         # The five barrier rings, waited on with the source's `try_wait` hint. A ring's handoff id is its
-        # stage: the hardware generation tells repeated ids apart (plan.md).
+        # stage: the hardware generation tells repeated ids apart (records/deepgemm_sm100_fp8_fp4_gemm_1d1d/plan.md).
         launcher = mk.link()
         pair_mask = (1 << cta_group) - 1 if cta_group > 1 else None
         full = mk.link(mk.contracts.Mbarrier, full_barriers, wait_hint=TRY_WAIT_TICKS)
@@ -1088,7 +1088,7 @@ def build_kernel(spec: GemmSpec, *, backend_config=None):
                                                                 ),
                                                             ),
                                                         )
-                                                        # Repair (plan.md): with the N field narrowed to the
+                                                        # Repair (records/deepgemm_sm100_fp8_fp4_gemm_1d1d/plan.md): with the N field narrowed to the
                                                         # block's effective M, the MMAs read only the scale
                                                         # chunks below it; a chunk they do not read is not
                                                         # copied, so every copy is pipelined before the next
