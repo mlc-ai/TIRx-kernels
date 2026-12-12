@@ -251,6 +251,9 @@ def header_of(text: str) -> str:
     lines = text.splitlines()
     if lines and lines[0].startswith("#!"):
         lines = lines[1:]
+    # A snapshot's collection record (where its bytes came from) precedes its header.
+    if lines and lines[0] == "# BEGIN COLLECTION METADATA" and "# END COLLECTION METADATA" in lines:
+        lines = lines[lines.index("# END COLLECTION METADATA") + 1 :]
     out: list[str] = []
     for ln in lines:
         if ln.startswith("#") or not ln.strip():
@@ -260,6 +263,21 @@ def header_of(text: str) -> str:
     while out and not out[-1].strip():
         out.pop()
     return "\n".join(out)
+
+
+# MegaVerify's examples: a file in examples/<name>/ derives from the original that
+# examples/<name>/plan.md names (its provenance ``source``) and carries that file's terms.
+MEGAVERIFY_EXAMPLES = "tests/megaverify/examples/"
+
+
+def terms_path(rel: str) -> str:
+    """The path whose license terms ``rel`` carries: itself, or a MegaVerify example's original."""
+    parts = rel[len(MEGAVERIFY_EXAMPLES) :].split("/")
+    if not rel.startswith(MEGAVERIFY_EXAMPLES) or len(parts) < 2 or rel.endswith("__init__.py"):
+        return rel
+    plan = REPO / MEGAVERIFY_EXAMPLES / parts[0] / "plan.md"
+    match = re.search(r'^source = "(tirx_kernels/[^" ]+)"', plan.read_text(), re.M)
+    return match.group(1) if match else rel
 
 
 def bucket_of(rel: str):
@@ -293,14 +311,15 @@ def check(rel: str, text: str) -> list[str]:
     if SPDX_COPYRIGHT not in lines:
         errors.append(f"{rel}: missing {SPDX_COPYRIGHT!r}")
 
-    expect = bucket_of(rel)
+    terms = terms_path(rel)
+    expect = bucket_of(terms)
     if expect is None:
         if header != TIRX_HEADER:
             errors.append(f"{rel}: native file must carry exactly the two-line TIRx SPDX header")
         return errors
 
     project, url, spdx = expect
-    override = FILE_OVERRIDES.get(rel, {})
+    override = FILE_OVERRIDES.get(terms, {})
     project = override.get("project", project)
     url = override.get("url", url)
     spdx = override.get("spdx", spdx)
@@ -726,6 +745,30 @@ def self_test() -> int:
             True,
         ),
         ("two SPDX id lines", "tirx_kernels/x.py", f"{TIRX_HEADER}\n{SPDX_ID}MIT\n\nx = 1\n", True),
+        (
+            "MegaVerify example of a FlashInfer port with the TIRx header",
+            "tests/megaverify/examples/flashinfer_rmsnorm/frontier.py",
+            f"{TIRX_HEADER}\n\nx = 1\n",
+            True,
+        ),
+        (
+            "MegaVerify example of a FlashInfer port with its original's header",
+            "tests/megaverify/examples/flashinfer_rmsnorm/frontier.py",
+            port.format(spdx="Apache-2.0", **fi),
+            False,
+        ),
+        (
+            "MegaVerify example of a BSD-3 original without the conditions text",
+            "tests/megaverify/examples/flashinfer_gdn_prefill_sm100/program.py",
+            port.format(spdx="Apache-2.0 AND BSD-3-Clause", **fi),
+            True,
+        ),
+        (
+            "MegaVerify example of a native original with the TIRx header",
+            "tests/megaverify/examples/gemm/program.py",
+            f"{TIRX_HEADER}\n\nx = 1\n",
+            False,
+        ),
     ]
     failures = 0
     for name, rel, text, must_error in cases:
@@ -766,13 +809,20 @@ def main() -> int:
     for rel in tracked_python_files():
         path = REPO / rel
         text = path.read_text()
-        if args.fix and not header_of(text) and bucket_of(rel) is None:
-            lines = text.splitlines()
-            shebang = [lines.pop(0)] if lines and lines[0].startswith("#!") else []
-            body = "\n".join(lines).lstrip("\n")
-            path.write_text(
-                "\n".join(shebang) + ("\n" if shebang else "") + TIRX_HEADER + "\n\n" + body
-            )
+        terms = terms_path(rel)
+        if args.fix and not header_of(text) and (terms != rel or bucket_of(rel) is None):
+            # A MegaVerify example takes its original's header (lint pragmas left out).
+            header = TIRX_HEADER
+            if terms != rel:
+                header = "\n".join(
+                    ln
+                    for ln in header_of((REPO / terms).read_text()).splitlines()
+                    if not ln.startswith("# ruff:")
+                )
+            lines = text.splitlines(keepends=True)
+            shebang = lines.pop(0) if lines and lines[0].startswith("#!") else ""
+            body = "".join(lines).lstrip("\n")
+            path.write_text(shebang + header + "\n\n" + body)
             text = path.read_text()
         errors += check(rel, text)
 

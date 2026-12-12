@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="480" viewBox="0 40 1600 480" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif"><title>MegaVerify workflow</title>
+<rect width="1600" height="540" fill="white"/>
+<rect x="30" y="180" width="190" height="200" rx="14" fill="#f5f6f8" stroke="#7a8699" stroke-width="2.2"/>
+<text x="125.0" y="220" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="23.0" font-weight="600" fill="#1d2939" text-anchor="middle">Megakernel</text>
+<line x1="52" y1="252" x2="162" y2="252" stroke="#d0d5dd" stroke-width="3" stroke-linecap="round"/>
+<line x1="52" y1="278" x2="122" y2="278" stroke="#8256b0" stroke-width="3" stroke-linecap="round"/>
+<line x1="52" y1="304" x2="177" y2="304" stroke="#d0d5dd" stroke-width="3" stroke-linecap="round"/>
+<line x1="52" y1="330" x2="147" y2="330" stroke="#8256b0" stroke-width="3" stroke-linecap="round"/>
+<line x1="52" y1="356" x2="157" y2="356" stroke="#d0d5dd" stroke-width="3" stroke-linecap="round"/>
+<circle cx="216" cy="184" r="15" fill="white" stroke="#667085" stroke-width="2"/>
+<text x="216" y="190" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="18.0" font-weight="700" fill="#667085" text-anchor="middle">?</text>
+<path d="M328.0,280.0 L314.6,285.6 L314.6,274.4 z" fill="#667085"/>
+<line x1="230" y1="280" x2="317.012" y2="280.0" stroke="#667085" stroke-width="2" stroke-linecap="round"/>
+<text x="278" y="266" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="19.0" font-weight="400" fill="#667085" text-anchor="middle">decompose</text>
+<circle cx="278" cy="308" r="9" fill="white" stroke="#667085" stroke-width="2"/>
+<path d="M263,334 Q278,314 293,334" stroke="#667085" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="278" y="358" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="19.0" font-weight="400" fill="#667085" text-anchor="middle">agent</text>
+<rect x="340" y="60" width="420" height="440" rx="18" fill="#fcfcfd" stroke="#d0d5dd" stroke-width="1.5"/>
+<text x="365" y="102" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="25.0" font-weight="700" fill="#1d2939" text-anchor="start">Decomposing a kernel</text>
+<text x="365" y="134" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="20.0" font-weight="400" text-anchor="start" xml:space="preserve"><tspan fill="#4a6fa5" font-weight="700">Tasks</tspan><tspan fill="#667085">  ·  </tspan><tspan fill="#b7791f" font-weight="700">Inter-task links</tspan></text>
+<rect x="375" y="190" width="130" height="50" rx="10" fill="#eaf0f9" stroke="#4a6fa5" stroke-width="1.8"/>
+<text x="440.0" y="222.92" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="22.0" font-weight="600" fill="#4a6fa5" text-anchor="middle">dispatch</text>
+<rect x="605" y="190" width="130" height="50" rx="10" fill="#eaf0f9" stroke="#4a6fa5" stroke-width="1.8"/>
+<text x="670.0" y="222.92" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="22.0" font-weight="600" fill="#4a6fa5" text-anchor="middle">GEMM</text>
+<rect x="605" y="390" width="130" height="50" rx="10" fill="#eaf0f9" stroke="#4a6fa5" stroke-width="1.8"/>
+<text x="670.0" y="422.92" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="22.0" font-weight="600" fill="#4a6fa5" text-anchor="middle">combine</text>
+<path d="M601.0,215.0 L587.2,220.8 L587.2,209.2 z" fill="#b7791f"/>
+<line x1="505" y1="215" x2="589.6512" y2="215.0" stroke="#b7791f" stroke-width="2.2" stroke-linecap="round"/>
+<rect x="536.0" y="207.0" width="34" height="16" rx="8.0" fill="#f3edf9" stroke="#8256b0" stroke-width="1.6"/>
+<text x="553" y="248" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="18.0" font-weight="400" fill="#8256b0" text-anchor="middle">Counter</text>
+<path d="M670.0,386.0 L664.2,372.2 L675.8,372.2 z" fill="#b7791f"/>
+<line x1="670" y1="240" x2="670.0" y2="374.6512" stroke="#b7791f" stroke-width="2.2" stroke-linecap="round"/>
+<rect x="662.0" y="296.0" width="16" height="34" rx="8.0" fill="#f3edf9" stroke="#8256b0" stroke-width="1.6"/>
+<text x="682" y="318" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="18.0" font-weight="400" fill="#8256b0" text-anchor="start">Mbarrier</text>
+<path d="M601.0,415.0 L587.2,420.8 L587.2,409.2 z" fill="#b7791f"/>
+<path d="M440,240 L440,415 L589.7,415.0" stroke="#b7791f" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="503.0" y="407.0" width="34" height="16" rx="8.0" fill="#f3edf9" stroke="#8256b0" stroke-width="1.6"/>
+<text x="520" y="448" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="18.0" font-weight="400" fill="#8256b0" text-anchor="middle">Counter</text>
+<path d="M808.0,280.0 L794.6,285.6 L794.6,274.4 z" fill="#667085"/>
+<line x1="770" y1="280" x2="797.0120000000001" y2="280.0" stroke="#667085" stroke-width="2" stroke-linecap="round"/>
+<rect x="820" y="60" width="420" height="440" rx="18" fill="#fcfcfd" stroke="#d0d5dd" stroke-width="1.5"/>
+<text x="845" y="102" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="25.0" font-weight="700" fill="#1d2939" text-anchor="start">Checking a decomposed kernel</text>
+<text x="845" y="148" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="21.0" font-weight="700" fill="#4a6fa5" text-anchor="start">Intra-task checking</text>
+<rect x="845" y="162" width="118" height="40" rx="8" fill="#eaf0f9" stroke="#4a6fa5" stroke-width="1.5"/>
+<text x="855" y="189" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="18.0" font-weight="400" fill="#4a6fa5" text-anchor="start">dispatch</text>
+<circle cx="948" cy="182" r="9" fill="white" stroke="#2f7d4f" stroke-width="2"/>
+<path d="M943.95,182.18 L947.1,185.42 L952.5,178.85" stroke="#2f7d4f" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="973" y="162" width="118" height="40" rx="8" fill="#eaf0f9" stroke="#4a6fa5" stroke-width="1.5"/>
+<text x="983" y="189" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="18.0" font-weight="400" fill="#4a6fa5" text-anchor="start">GEMM</text>
+<circle cx="1076" cy="182" r="9" fill="white" stroke="#2f7d4f" stroke-width="2"/>
+<path d="M1071.95,182.18 L1075.1,185.42 L1080.5,178.85" stroke="#2f7d4f" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1101" y="162" width="118" height="40" rx="8" fill="#eaf0f9" stroke="#4a6fa5" stroke-width="1.5"/>
+<text x="1111" y="189" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="18.0" font-weight="400" fill="#4a6fa5" text-anchor="start">combine</text>
+<circle cx="1204" cy="182" r="9" fill="white" stroke="#2f7d4f" stroke-width="2"/>
+<path d="M1199.95,182.18 L1203.1,185.42 L1208.5,178.85" stroke="#2f7d4f" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="845" y="246" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="21.0" font-weight="700" fill="#b7791f" text-anchor="start">Inter-task checking</text>
+<rect x="850" y="262" width="110" height="36" rx="10" fill="#eaf0f9" stroke="#4a6fa5" stroke-width="1.8"/>
+<rect x="1075" y="262" width="110" height="36" rx="10" fill="#eaf0f9" stroke="#4a6fa5" stroke-width="1.8"/>
+<rect x="1075" y="352" width="110" height="36" rx="10" fill="#eaf0f9" stroke="#4a6fa5" stroke-width="1.8"/>
+<path d="M1071.0,280.0 L1057.2,285.8 L1057.2,274.2 z" fill="#b7791f"/>
+<line x1="960" y1="280" x2="1059.6512" y2="280.0" stroke="#b7791f" stroke-width="2.2" stroke-linecap="round"/>
+<circle cx="1015" cy="280" r="10" fill="white" stroke="#2f7d4f" stroke-width="2"/>
+<path d="M1010.5,280.2 L1014.0,283.8 L1020.0,276.5" stroke="#2f7d4f" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1130.0,348.0 L1124.2,334.2 L1135.8,334.2 z" fill="#b7791f"/>
+<line x1="1130" y1="298" x2="1130.0" y2="336.6512" stroke="#b7791f" stroke-width="2.2" stroke-linecap="round"/>
+<circle cx="1130" cy="319" r="10" fill="white" stroke="#2f7d4f" stroke-width="2"/>
+<path d="M1125.5,319.2 L1129.0,322.8 L1135.0,315.5" stroke="#2f7d4f" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1071.0,370.0 L1057.2,375.8 L1057.2,364.2 z" fill="#b7791f"/>
+<path d="M890,298 L890,370 L1059.7,370.0" stroke="#b7791f" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="980" cy="370" r="10" fill="white" stroke="#2f7d4f" stroke-width="2"/>
+<path d="M975.5,370.2 L979.0,373.8 L985.0,366.5" stroke="#2f7d4f" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="845" y1="408" x2="1215" y2="408" stroke="#d0d5dd" stroke-width="1.2" stroke-linecap="round"/>
+<text x="845" y="442" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="23.0" font-weight="700" fill="#2f7d4f" text-anchor="start">✓ Whole-kernel guarantee</text>
+<text x="845" y="470" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="19.0" font-weight="400" fill="#667085" text-anchor="start">in every execution order on the input</text>
+<path d="M1386.0,280.0 L1372.6,285.6 L1372.6,274.4 z" fill="#667085"/>
+<line x1="1250" y1="280" x2="1375.012" y2="280.0" stroke="#667085" stroke-width="2" stroke-linecap="round"/>
+<line x1="1328.0" y1="280.0" x2="1334.0" y2="280.0" stroke="#667085" stroke-width="6" stroke-linecap="round"/>
+<line x1="1324.4852813742386" y1="288.4852813742386" x2="1328.727922061358" y2="292.72792206135784" stroke="#667085" stroke-width="6" stroke-linecap="round"/>
+<line x1="1316.0" y1="292.0" x2="1316.0" y2="298.0" stroke="#667085" stroke-width="6" stroke-linecap="round"/>
+<line x1="1307.5147186257614" y1="288.4852813742386" x2="1303.272077938642" y2="292.72792206135784" stroke="#667085" stroke-width="6" stroke-linecap="round"/>
+<line x1="1304.0" y1="280.0" x2="1298.0" y2="280.0" stroke="#667085" stroke-width="6" stroke-linecap="round"/>
+<line x1="1307.5147186257614" y1="271.5147186257614" x2="1303.272077938642" y2="267.27207793864216" stroke="#667085" stroke-width="6" stroke-linecap="round"/>
+<line x1="1316.0" y1="268.0" x2="1316.0" y2="262.0" stroke="#667085" stroke-width="6" stroke-linecap="round"/>
+<line x1="1324.4852813742386" y1="271.5147186257614" x2="1328.727922061358" y2="267.27207793864216" stroke="#667085" stroke-width="6" stroke-linecap="round"/>
+<circle cx="1316" cy="280" r="13" fill="white" stroke="#667085" stroke-width="3"/>
+<circle cx="1316" cy="280" r="5" fill="white" stroke="#667085" stroke-width="2.2"/>
+<text x="1316" y="250" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="20.0" font-weight="400" fill="#667085" text-anchor="middle">lower</text>
+<path d="M1316.0,302.0 L1321.4,315.0 L1310.6,315.0 z" fill="#8256b0"/>
+<line x1="1316" y1="350" x2="1316.0" y2="312.62719999999996" stroke="#8256b0" stroke-width="1.8" stroke-linecap="round"/>
+<rect x="1250" y="352" width="132" height="74" rx="10" fill="#f3edf9" stroke="#8256b0" stroke-width="1.6"/>
+<text x="1316" y="382" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="17.0" font-weight="700" fill="#8256b0" text-anchor="middle">Link contract</text>
+<text x="1316" y="405" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="17.0" font-weight="700" fill="#8256b0" text-anchor="middle">library</text>
+<rect x="1392" y="180" width="190" height="200" rx="14" fill="#e9f5f2" stroke="#2f7d6d" stroke-width="2.2"/>
+<text x="1487.0" y="220" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="23.0" font-weight="600" fill="#1d2939" text-anchor="middle">Megakernel</text>
+<rect x="1410" y="238" width="154" height="30" rx="6" fill="white" stroke="#4a6fa5" stroke-width="1.4"/>
+<line x1="1422" y1="253" x2="1522" y2="253" stroke="#d0d5dd" stroke-width="3" stroke-linecap="round"/>
+<line x1="1432" y1="276" x2="1502" y2="276" stroke="#8256b0" stroke-width="3" stroke-linecap="round"/>
+<rect x="1410" y="284" width="154" height="30" rx="6" fill="white" stroke="#4a6fa5" stroke-width="1.4"/>
+<line x1="1422" y1="299" x2="1502" y2="299" stroke="#d0d5dd" stroke-width="3" stroke-linecap="round"/>
+<line x1="1432" y1="322" x2="1502" y2="322" stroke="#8256b0" stroke-width="3" stroke-linecap="round"/>
+<rect x="1410" y="330" width="154" height="30" rx="6" fill="white" stroke="#4a6fa5" stroke-width="1.4"/>
+<line x1="1422" y1="345" x2="1522" y2="345" stroke="#d0d5dd" stroke-width="3" stroke-linecap="round"/>
+<circle cx="1578" cy="184" r="15" fill="white" stroke="#2f7d4f" stroke-width="2"/>
+<path d="M1571.25,184.3 L1576.5,189.7 L1585.5,178.75" stroke="#2f7d4f" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1487" y="410" font-family="'Hanken Grotesk', Inter, 'Helvetica Neue', Arial, sans-serif" font-size="19.0" font-weight="400" fill="#667085" text-anchor="middle">ready to deploy</text>
+</svg>

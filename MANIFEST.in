@@ -1,3 +1,4 @@
 prune .agents
 prune .github
 global-exclude __pycache__ *.py[cod]
+prune tests/megaverify
