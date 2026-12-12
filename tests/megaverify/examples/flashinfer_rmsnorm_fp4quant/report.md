@@ -1,12 +1,7 @@
 # FlashInfer RMSNorm/FP4 quantization validation report
 
-Accepted offline on 2026-11-15 with the standalone-TIRx toolchain pinned in `toolchain.toml` and target
-`sm_100a`. Evidence under `.scratch/migration-results/flashinfer_rmsnorm_fp4quant/` was produced by:
-
-```text
-MK_ARCH=sm_100a python -m mvtools.accept flashinfer_rmsnorm_fp4quant --stages verify checkers faults --timeout 1800 --workers 8 --jobs 12
-MK_ARCH=sm_100a python -m mvtools.accept flashinfer_rmsnorm_fp4quant --stages cost --timeout 1800 --workers 16
-```
+Accepted offline on 2026-11-15 with the standalone-TIRx toolchain and target
+`sm_100a`. Evidence: [report.csv](report.csv).
 
 The accepted scope uses `enable_pdl=False`. The unchanged PDL path remains the explicit model gap described in
 [plan.md](plan.md). CUDA could not initialize locally, so GPU correctness remains pending.

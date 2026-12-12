@@ -1,6 +1,6 @@
 # Report: cuDNN SM100 Flex Attention backward port
 
-The checks for [plan.md](plan.md), run on 2026-11-19/20 with the toolchain pinned in `toolchain.toml` (tvm-tirx 0.1.0,
+The checks for [plan.md](plan.md), run on 2026-11-19/20 with the toolchain (tvm-tirx 0.1.0,
 TIRx-kernels 5a2ea35c). Evidence: `.scratch/example-results/cudnn_sm100_flex_attention_backward/` from
 `python -m mvtools.example {check --unpinned, faults, cost, gpu} cudnn_sm100_flex_attention_backward`; the rows are
 in [report.csv](report.csv). MK times are unpinned, on a machine with a load average of 60-180.

@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,hv16_b12_tr16_lb,mk,clean,,2.73,,,,,
 check,hv16_b8_tr8_lb,mk,clean,,2.52,,,,,
 check,hv16_b16_tr16_lb_padded,mk,clean,,2.97,,,,,

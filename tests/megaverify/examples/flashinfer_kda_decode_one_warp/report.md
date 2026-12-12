@@ -1,10 +1,7 @@
 # Report: FlashInfer one-warp recurrent-KDA decode migration
 
-The checks for [plan.md](plan.md), run on 2026-11-16 with the standalone-TIRx toolchain pinned in
-`toolchain.toml` (tvm-tirx 0.1.0a5, tirx-kernels 7ab6f525, tirx-harness 370b7461) and the separated checker
-(d1991b96). Evidence: `python -m mvtools.accept flashinfer_kda_decode_one_warp --stages verify checkers faults
---timeout 1800 --workers 8 --jobs 8` and `--stages cost --timeout 1800 --workers 16`
-(`.scratch/migration-results/flashinfer_kda_decode_one_warp/`). The local GPUs could not initialize CUDA, so every
+The checks for [plan.md](plan.md), run on 2026-11-16 with the standalone-TIRx toolchain (tvm-tirx 0.1.0a5, tirx-kernels 7ab6f525, tirx-harness 370b7461) and the separated checker
+(d1991b96). Evidence: [report.csv](report.csv). The local GPUs could not initialize CUDA, so every
 check ran offline with the `sm_100a` target.
 
 ## Verify

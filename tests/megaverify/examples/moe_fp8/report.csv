@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,t1_ctas2,mk,clean,,1.36,,,,,
 check,t1_seed1_ctas4,mk,clean,,9.96,,,,,
 check,t1_seed1_ctas2,mk,clean,,10.94,,,,,

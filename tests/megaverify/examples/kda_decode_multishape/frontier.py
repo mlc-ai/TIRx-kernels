@@ -364,6 +364,9 @@ class KdaDecodeMultishape(Example):
                kind="async", ptx="9.7.9.26.1", control="restore_rescan_over_staging", upstream="racecheck"),
     )
 
+    original_skip = {"large_dyn_t4_first_rescan": "the original races here (its second defect): 3 of 30 runs on one "
+                                                  "input differed in 2 state slots; ours never did"}
+
     def get_kernel(self, module, c):
         c = _frontier_of(c)
         family, params = _resolve(module, c)

@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,source_tail_cta2_n192,mk,clean,,0.45,,,,,
 check,source_cluster_cta2_2x2,mk,clean,,0.31,,,,,
 check,source_anchor,mk,clean,,0.16,,,,,

@@ -217,7 +217,11 @@ erased markers.
 9. **H128: every gather lane waits the Q units' release (change H4).** Warp 4's lane alone waits `k_empty` before the
    Q TMA; the other three lanes' next wait on that unit is then two of its phases later, and MK's simulator (which
    lets a commit's arrival trail later ones) observed a lane's parity wait completing on an older phase (M-pos). The
-   other lanes now take the same handoff (no memory): three more waits per job.
+   other lanes now take the same handoff (no memory): three more waits per job. Only warp 4's lane writes the Q, so
+   the unit's next phase (the Q's consumption) need not follow the other lanes' waits; a slow lane's parity wait would
+   then refer to the phase after it, which needs that lane's next gather: a deadlock (M-gen). Warps 5-7 therefore
+   take the Q units in a Task of their own (`gather_q_wait`) and arrive on `q_met` (4 barriers, count 3: job parity
+   by Q unit); warp 4's lane waits there before the Q copy.
 10. **H128 waits through the contracts.** `k_ready` is one link: the Q copier's two waits (the source's suspend-hint
     `mbarrier_wait`) now spin without the hint like the QK's.
 11. **Split-K: the announce's `s_ready` wait stays Residual when the receive window is the CTA's own memory**

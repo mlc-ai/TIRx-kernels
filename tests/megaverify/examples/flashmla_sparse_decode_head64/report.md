@@ -1,6 +1,6 @@
 # Report: FlashMLA sparse decode head64 migration
 
-The checks for [plan.md](plan.md), run on 2026-11-19 with the toolchain pinned in `toolchain.toml` (tvm-tirx
+The checks for [plan.md](plan.md), run on 2026-11-19 with the toolchain (tvm-tirx
 0.1.0, tirx-kernels 5a2ea35c, tirx-harness bf7b0e0c). Evidence: `python -m mvtools.example check|faults|cost|gpu
 flashmla_sparse_decode_head64` (`.scratch/example-results/flashmla_sparse_decode_head64/`), summarized in
 `report.csv`. MK times are `check --unpinned` on a shared machine (the coordinator times pinned).

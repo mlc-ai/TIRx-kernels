@@ -512,6 +512,14 @@ _FAULTS["no_take_ident"] = _no_take("l_ident", ("nfused_h8_s64_2cta",))
 _FAULTS["no_take_flags"] = _no_take("l_flags", ("nmega_hq2_hv4_s129_79",))
 # Both megakernels: the compute warps do not keep the MMA's snapshot read share from p_vn.full, so their next W take
 # on p_hs.empty misses it.
+# Both megakernels: the loader's dO-slot wait back on dh_done two generations behind (the original's), which the dh
+# MMA's next commit can pass before the wait returns.
+_FAULTS["restore_do_wait_on_dh_done"] = Fault(
+    "                                        mk.take(l_do_free, par,",
+    '                                        mk.take(LTCS["dh_done"], 0, at=(0, par), owns=())\n'
+    "                                        mk.take(l_do_free, par,",
+    {"nmega_hq2_hv4_s129_79_1cta": {"verdict": "error", "pattern": r"\(M-gen\)"},
+     "xmega_hq2_hv4_s129_1cta": {"verdict": "error", "pattern": r"\(M-gen\)"}}, count=2)
 _FAULTS["mega_vn_without_snapshot_share"] = Fault(
     "mk.take(l_vn_full, 0, at=(0, st_vn.phase), owns=u_set + (tt(F_HS, F_HS + 4, R),))",
     "mk.take(l_vn_full, 0, at=(0, st_vn.phase), owns=u_set)",
@@ -602,6 +610,9 @@ class KdaBackwardPacked(Example):
         Defect("both megakernels: the work ring's slot rewritten with no order after the MMA warp's and warps 10-11's "
                "reads of its previous word (only tcgen05.commit arrivals in between)", kind="sync", ptx="8.7.1",
                control="restore_work_ring_without_free"),
+        Defect("both megakernels: the loader waits dh_done two generations back for a dO slot; the dh MMA's next "
+               "commit can pass it first, and the wait then holds for a phase that needs the loader's next dO",
+               kind="phase", ptx="", control="restore_do_wait_on_dh_done"),
     )
 
     def _build(self, module, c):

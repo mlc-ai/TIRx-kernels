@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,rms_fp16_tpr8_check,mk,clean,,0.02,,,,,
 check,rms_fp16_tpr8_check_pdl,mk,clean,,0.02,,,,,
 check,rms_fp16_strided_check,mk,clean,,0.04,,,,,

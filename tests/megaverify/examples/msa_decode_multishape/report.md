@@ -1,8 +1,7 @@
 # Report: MSA sparse decode, q16 two-tile route
 
-The checks of [plan.md](plan.md), run on 2026-11-13 with the standalone-TIRx toolchain pinned in `toolchain.toml`
-and the separated checker (`MK_CHECKER=sep`). Checker evidence: `python -m mvtools.accept msa_decode_multishape`
-(`.scratch/migration-results/msa_decode_multishape/`).
+The checks of [plan.md](plan.md), run on 2026-11-13 with the standalone-TIRx toolchain
+and the separated checker (`MK_CHECKER=sep`). Checker evidence: [report.csv](report.csv).
 
 ## Verify
 

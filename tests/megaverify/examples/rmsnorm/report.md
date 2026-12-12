@@ -5,7 +5,7 @@ two-task plan in [plan.md](plan.md), applied to the pinned original recorded by
 [plan.md](plan.md#pinned-original).
 
 The validation pipeline is declared by `frontier.py` and run by
-`mvtools/accept.py`. It covers source identity, structural equality, checker
+`mvtools/example.py`. It covers source identity, structural equality, checker
 frontiers, negative controls, checker performance, generated code, and GPU
 correctness/performance.
 

@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,b64_s1024_topk12_rescale_sm2,mk,clean,,1.15,,,,,
 check,b64_s1024_topk9_sm2,mk,clean,,1.09,,,,,
 check,b64_s256_topk4_sm2,mk,clean,,0.13,,,,,

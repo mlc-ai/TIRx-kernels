@@ -1,13 +1,6 @@
 # FlashInfer Rubin gathered grouped GEMM validation report
 
-Accepted offline on 2026-11-16 for `sm_107a`.  Final structural, checker, fault, and cost evidence is in:
-
-```text
-.scratch/migration-results/flashinfer_blockscaled_contiguous_gather_grouped_gemm_swiglu_fusion_rubin/run-2026-11-16T023935.799598+0000.json
-.scratch/migration-results/flashinfer_blockscaled_contiguous_gather_grouped_gemm_swiglu_fusion_rubin/run-2026-11-16T023937.439746+0000.json
-.scratch/migration-results/flashinfer_blockscaled_contiguous_gather_grouped_gemm_swiglu_fusion_rubin/run-2026-11-16T023932.969817+0000.json
-.scratch/migration-results/flashinfer_blockscaled_contiguous_gather_grouped_gemm_swiglu_fusion_rubin/run-2026-11-16T023613.023977+0000.json
-```
+Accepted offline on 2026-11-16 for `sm_107a`.  Evidence: [report.csv](report.csv).
 
 The recorded toolchain is `apache-tvm-tirx 0.1.0a5`, `apache-tvm-ffi 0.1.15.post2`,
 `tirx-kernels 0.1.2.post2.dev15+g7ab6f5252`, and `tirx-harness 0.1.2.post3.dev16+g370b7461a`.

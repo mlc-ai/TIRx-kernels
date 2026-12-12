@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,nvfp4_fp8_s512_sms1,mk,clean,,0.3,,,,,
 check,nvfp4_bf16_s512_h2kv1_sms1,mk,clean,,0.59,,,,,
 check,mxfp8_bf16_s512_sms1,mk,clean,,0.32,,,,,

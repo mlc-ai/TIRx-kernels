@@ -1,7 +1,7 @@
 # FlashInfer fused DIT LayerNorm validation report
 
-Accepted offline on 2026-11-15 with the standalone-TIRx toolchain pinned in `toolchain.toml` and target
-`sm_100a`. Evidence is under `.scratch/migration-results/flashinfer_fused_dit_layernorm/`. This source has no
+Accepted offline on 2026-11-15 with the standalone-TIRx toolchain and target
+`sm_100a`. Evidence: [report.csv](report.csv). This source has no
 PDL path. CUDA could not initialize locally, so GPU numerical correctness remains pending.
 
 ## Source and structural verification

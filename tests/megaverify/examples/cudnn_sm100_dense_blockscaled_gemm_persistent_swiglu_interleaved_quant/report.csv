@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,cta1_l2_m256_n256_k256_e4_e8v32_bf16_bf16_kk_m_t128x128_c1x1_sf32_l2,mk,clean,,0.37,,,,,
 check,amax_m272_n320_k320_f4_e4v16_bf16_bf16_kk_m_t128x128_c1x1_sf32_l1,mk,clean,,0.44,,,,,
 check,cta2_l2_m256_n256_k256_e4_e8v32_bf16_bf16_kk_m_t256x128_c2x1_sf32_l2,mk,clean,,0.37,,,,,

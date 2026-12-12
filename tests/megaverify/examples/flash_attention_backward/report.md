@@ -1,6 +1,6 @@
 # Report: FlashAttention backward SM100 (two-CTA) port
 
-The checks for [plan.md](plan.md), run on 2026-11-19 with the toolchain pinned in `toolchain.toml` (tvm-tirx 0.1.0,
+The checks for [plan.md](plan.md), run on 2026-11-19 with the toolchain (tvm-tirx 0.1.0,
 TIRx-kernels 5a2ea35c, TIRx-harness bf7b0e0c). Evidence: `.scratch/example-results/flash_attention_backward/` from
 `python -m mvtools.example {check --unpinned, faults, cost, gpu} flash_attention_backward`; the rows are in
 [report.csv](report.csv). plan.md was edited after these runs (the cost table's KCoral numbers and one Known gap, no

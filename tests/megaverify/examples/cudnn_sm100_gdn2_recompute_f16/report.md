@@ -1,6 +1,6 @@
 # Report: cuDNN SM100 GDN2 FP16/BF16 state recompute port
 
-The checks for [plan.md](plan.md), run on 2026-11-20 with the toolchain pinned in `toolchain.toml` (tvm-tirx 0.1.0, TIRx-kernels 5a2ea35c, TIRx-harness bf7b0e0c). Evidence: `.scratch/example-results/cudnn_sm100_gdn2_recompute_f16/` from `python -m mvtools.example {check --unpinned, faults, cost, gpu} cudnn_sm100_gdn2_recompute_f16`; the rows are in [report.csv](report.csv). Every case is the ordered launch sequence (prologue, main). The port follows the GDN2 engine of `cudnn_sm100_gdn2_prefill_f16` (decomposition, K_DECAY share rejoin, chunks without a state, change 5) and the two-launch structure and checkpoint tasks of [cudnn_sm100_gdn_recompute_f16](../cudnn_sm100_gdn_recompute_f16/report.md).
+The checks for [plan.md](plan.md), run on 2026-11-20 with the toolchain (tvm-tirx 0.1.0, TIRx-kernels 5a2ea35c, TIRx-harness bf7b0e0c). Evidence: `.scratch/example-results/cudnn_sm100_gdn2_recompute_f16/` from `python -m mvtools.example {check --unpinned, faults, cost, gpu} cudnn_sm100_gdn2_recompute_f16`; the rows are in [report.csv](report.csv). Every case is the ordered launch sequence (prologue, main). The port follows the GDN2 engine of `cudnn_sm100_gdn2_prefill_f16` (decomposition, K_DECAY share rejoin, chunks without a state, change 5) and the two-launch structure and checkpoint tasks of [cudnn_sm100_gdn_recompute_f16](../cudnn_sm100_gdn_recompute_f16/report.md).
 
 ## Differences from the original
 

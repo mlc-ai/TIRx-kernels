@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,dense_deep_pair,mk,clean,,0.23,,,,,
 check,dense_mnmn_fp32_acc,mk,clean,,0.1,,,,,
 check,dense_deep_single_acc,mk,clean,,0.83,,,,,

@@ -1,6 +1,6 @@
 # Report: FlashInfer SM100 chunk-parallel GDN prefill
 
-The checks for [plan.md](plan.md), run on 2026-11-20 with the toolchain pinned in `toolchain.toml`. Each frontier is the original's four ordered launches (T precompute, M/N precompute, the fixup the entry selects on 148 SMs, CP prefill), checked as one launch sequence over one memory. All six kernels the entry returns are ported (SIMT fixup with 4/2/1 rows, UTC fixup with 64/128 rows).
+The checks for [plan.md](plan.md), run on 2026-11-20 with the toolchain. Each frontier is the original's four ordered launches (T precompute, M/N precompute, the fixup the entry selects on 148 SMs, CP prefill), checked as one launch sequence over one memory. All six kernels the entry returns are ported (SIMT fixup with 4/2/1 rows, UTC fixup with 64/128 rows).
 
 ## Defects of the original (repaired; plan.md changes 1-4)
 

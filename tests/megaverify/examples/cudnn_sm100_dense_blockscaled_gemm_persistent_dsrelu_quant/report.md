@@ -1,10 +1,8 @@
 # Report: persistent block-scaled GEMM with the dSReLU backward epilogue
 
-The checks of [plan.md](plan.md), run on 2026-11-14 with the standalone-TIRx toolchain pinned in `toolchain.toml`
+The checks of [plan.md](plan.md), run on 2026-11-14 with the standalone-TIRx toolchain
 (tvm-tirx 0.1.0a5, tirx-kernels 7ab6f525, tirx-harness 370b7461) and the separated checker (`MK_CHECKER=sep`).
-Checker evidence: `python -m mvtools.accept cudnn_sm100_dense_blockscaled_gemm_persistent_dsrelu_quant --stages
-verify checkers faults --timeout 300 --workers 16 --jobs 12`
-(`.scratch/migration-results/cudnn_sm100_dense_blockscaled_gemm_persistent_dsrelu_quant/`). The local GPUs could not
+Checker evidence: [report.csv](report.csv). The local GPUs could not
 initialize CUDA, so every check ran offline with the `sm_100a` target.
 
 ## Verify

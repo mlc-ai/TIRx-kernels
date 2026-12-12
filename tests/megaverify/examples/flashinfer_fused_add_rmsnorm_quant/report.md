@@ -1,7 +1,7 @@
 # FlashInfer fused-add RMSNorm FP8 quantization validation report
 
-Accepted offline on 2026-11-15 with the standalone-TIRx toolchain pinned in `toolchain.toml` and target
-`sm_100a`. Evidence is under `.scratch/migration-results/flashinfer_fused_add_rmsnorm_quant/`. The accepted
+Accepted offline on 2026-11-15 with the standalone-TIRx toolchain and target
+`sm_100a`. Evidence: [report.csv](report.csv). The accepted
 scope is `enable_pdl=False`; the source-faithful PDL branch remains in `program.py` as the explicit model gap
 described in [plan.md](plan.md). CUDA could not initialize locally, so GPU correctness remains pending.
 

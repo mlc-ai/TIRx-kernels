@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,one_query_topk64,mk,clean,,0.22,,,,,
 check,invalid_flag_sms2,mk,clean,,0.78,,,,,
 check,persistent_sq4_topk320_sms2,mk,clean,,1.98,,,,,
@@ -27,9 +26,9 @@ gpu,invalid_flag_sms2,,correct,,,,,,,
 gpu,two_clusters_sq5_sms4,,correct,,,,,,,
 gpu,large_sq55_topk1280_sms2,,correct,,,,,,,
 gpu,pressure_smalltopk_dqk512_hq128_s4096_kv8192_topk1280,,correct,,,,,,,
-gpu,bench_smalltopk_dqk512_hq128_s4096_kv8192_topk1280,,correct,,,1.0002,0.9869,1349.649,1349.431,
-gpu,bench_smalltopk_dqk512_hq128_s4096_kv32768_topk1280,,correct,,,1.0112,0.9949,1432.807,1416.963,
-gpu,bench_smalltopk_dqk512_hq128_s4096_kv65536_topk1280,,correct,,,1.0075,0.9959,1400.304,1389.898,
+gpu,bench_smalltopk_dqk512_hq128_s4096_kv8192_topk1280,,correct,,,0.996,0.9891,1325.398,1330.664,
+gpu,bench_smalltopk_dqk512_hq128_s4096_kv32768_topk1280,,correct,,,1.0022,1.0005,1325.048,1322.116,
+gpu,bench_smalltopk_dqk512_hq128_s4096_kv65536_topk1280,,correct,,,1.0006,,1335.178,1334.402,
 defect,CTA 1 arrives on CTA 0's p_empty at CTA scope,mk,no control,error,,,,,,scope; PTX 8.7.1
 defect,CTA 1 arrives on CTA 0's so_full at CTA scope,mk,no control,error,,,,,,scope; PTX 8.7.1
 defect,CTA 1 arrives on CTA 0's t_out_empty at CTA scope,mk,no control,error,,,,,,scope; PTX 8.7.1

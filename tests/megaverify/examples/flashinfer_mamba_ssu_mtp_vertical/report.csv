@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,partial_chunk,mk,clean,,0.16,,,,,
 check,intermediate,mk,clean,,0.17,,,,,
 check,padded,mk,clean,,0.09,,,,,

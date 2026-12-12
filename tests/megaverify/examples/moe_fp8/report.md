@@ -2,8 +2,7 @@
 
 ## Result
 
-Accepted on 2026-11-08 under the standalone-TIRx toolchain pinned in
-`toolchain.toml`. Source/structure verification passed, all nine checker cells
+Accepted on 2026-11-08 under the standalone-TIRx toolchain. Source/structure verification passed, all nine checker cells
 met their expected verdicts, all four injected faults were detected, GPU
 correctness passed, and the five-case KCoral performance matrix completed.
 

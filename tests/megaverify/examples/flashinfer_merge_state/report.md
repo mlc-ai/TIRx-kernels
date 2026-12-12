@@ -1,19 +1,6 @@
 # FlashInfer merge-state validation report
 
-Accepted offline on 2026-11-15/16 with primary target `sm_100a` and structural coverage for `sm_110a`.  The
-final structural/checker/fault evidence and separate cost evidence are:
-
-```text
-.scratch/migration-results/flashinfer_merge_state/run-2026-11-16T020443.773104+0000.json
-.scratch/migration-results/flashinfer_merge_state/run-2026-11-16T020315.366497+0000.json
-```
-
-They were produced with:
-
-```text
-MK_ARCH=sm_100a python -m mvtools.accept flashinfer_merge_state --stages verify checkers faults --timeout 1800 --workers 8 --jobs 8
-MK_ARCH=sm_100a python -m mvtools.accept flashinfer_merge_state --stages cost --timeout 1800 --workers 16
-```
+Accepted offline on 2026-11-15/16 with primary target `sm_100a` and structural coverage for `sm_110a`.  Evidence: [report.csv](report.csv).
 
 The recorded toolchain is `apache-tvm-tirx 0.1.0a5`, `apache-tvm-ffi 0.1.15.post2`,
 `tirx-kernels 0.1.2.post2.dev15+g7ab6f5252`, and `tirx-harness 0.1.2.post3.dev16+g370b7461a`.

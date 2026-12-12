@@ -1,15 +1,7 @@
 # FlashInfer RMSNorm validation report
 
-Accepted offline on 2026-11-15 with the standalone-TIRx toolchain pinned in `toolchain.toml` and target
-`sm_100a`. Evidence was produced by:
-
-```text
-MK_ARCH=sm_100a python -m mvtools.accept flashinfer_rmsnorm --stages verify --timeout 1800 --workers 8 --jobs 12
-MK_ARCH=sm_100a python -m mvtools.accept flashinfer_rmsnorm --stages checkers faults --timeout 1800 --workers 8 --jobs 12
-MK_ARCH=sm_100a python -m mvtools.accept flashinfer_rmsnorm --stages cost --timeout 1800 --workers 16
-```
-
-The retained results are under `.scratch/migration-results/flashinfer_rmsnorm/`. CUDA could not initialize on
+Accepted offline on 2026-11-15 with the standalone-TIRx toolchain and target
+`sm_100a`. Evidence: [report.csv](report.csv). CUDA could not initialize on
 the local machine, so GPU correctness remains pending.
 
 ## Accepted scope

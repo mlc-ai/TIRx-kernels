@@ -1,6 +1,6 @@
 # Report: multishape KDA decode migration
 
-The checks for [plan.md](plan.md), run on 2026-11-20 with the toolchain pinned in `toolchain.toml` (tvm-tirx 0.1.0, tirx-kernels 5a2ea35c, tirx-harness bf7b0e0c): `python -m mvtools.example check|faults|cost|gpu kda_decode_multishape` (evidence in `.scratch/example-results/kda_decode_multishape/`, summary in `report.csv`). The checks ran unpinned on a shared machine (load about 250).
+The checks for [plan.md](plan.md), run on 2026-11-20 with the toolchain (tvm-tirx 0.1.0, tirx-kernels 5a2ea35c, tirx-harness bf7b0e0c): `python -m mvtools.example check|faults|cost|gpu kda_decode_multishape` (evidence in `.scratch/example-results/kda_decode_multishape/`, summary in `report.csv`). The checks ran unpinned on a shared machine (load about 250).
 
 ## Defects of the original
 

@@ -1,18 +1,6 @@
 # FlashInfer activation-and-multiply validation report
 
-Accepted offline on 2026-11-15/16 with target `sm_100a`.  The main evidence files are:
-
-```text
-.scratch/migration-results/flashinfer_act_and_mul/run-2026-11-16T014050.777594+0000.json
-.scratch/migration-results/flashinfer_act_and_mul/run-2026-11-16T013903.244782+0000.json
-```
-
-They were produced with:
-
-```text
-MK_ARCH=sm_100a python -m mvtools.accept flashinfer_act_and_mul --stages verify checkers faults --timeout 1800 --workers 8 --jobs 8
-MK_ARCH=sm_100a python -m mvtools.accept flashinfer_act_and_mul --stages cost --timeout 1800 --workers 16
-```
+Accepted offline on 2026-11-15/16 with target `sm_100a`.  Evidence: [report.csv](report.csv).
 
 The recorded toolchain is `apache-tvm-tirx 0.1.0a5`, `apache-tvm-ffi 0.1.15.post2`,
 `tirx-kernels 0.1.2.post2.dev15+g7ab6f5252`, and `tirx-harness 0.1.2.post3.dev16+g370b7461a`.

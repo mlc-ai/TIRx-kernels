@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,dqk512_kv32768,mk,clean,,3.81,,,,,
 check,dqk512_kv8192,mk,clean,,5.12,,,,,
 check,dqk576_kv65536,mk,clean,,1.27,,,,,

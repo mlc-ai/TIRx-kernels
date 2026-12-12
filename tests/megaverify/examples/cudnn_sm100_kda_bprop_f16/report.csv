@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,dynamic_2cta,mk,clean,,1.92,,,,,
 check,order_generate_2cta,mk,clean,,1.98,,,,,
 check,state_2cta,mk,clean,,2.6,,,,,

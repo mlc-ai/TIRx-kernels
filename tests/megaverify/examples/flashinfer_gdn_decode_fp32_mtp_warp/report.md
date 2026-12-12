@@ -1,13 +1,6 @@
 # FlashInfer FP32-state MTP warp GDN decode validation report
 
-Accepted offline on 2026-11-16 for `sm_100a`. Final structural, checker, fault, and cost evidence is in:
-
-```text
-.scratch/migration-results/flashinfer_gdn_decode_fp32_mtp_warp/run-2026-11-16T044908.441755+0000.json
-.scratch/migration-results/flashinfer_gdn_decode_fp32_mtp_warp/run-2026-11-16T042458.563767+0000.json
-.scratch/migration-results/flashinfer_gdn_decode_fp32_mtp_warp/run-2026-11-16T042632.016512+0000.json
-.scratch/migration-results/flashinfer_gdn_decode_fp32_mtp_warp/run-2026-11-16T044156.172933+0000.json
-```
+Accepted offline on 2026-11-16 for `sm_100a`. Evidence: [report.csv](report.csv).
 
 The recorded toolchain is `apache-tvm-tirx 0.1.0a5`, `apache-tvm-ffi 0.1.15.post2`,
 `tirx-kernels 0.1.2.post2.dev15+g7ab6f5252`, and `tirx-harness 0.1.2.post3.dev16+g370b7461a`.

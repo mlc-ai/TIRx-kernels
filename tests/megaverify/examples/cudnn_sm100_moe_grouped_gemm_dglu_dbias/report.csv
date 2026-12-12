@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,tilen03_e2_t512_n512_k512_dnst_sw_cbf16_dbf16_bn_t128x128_c1x2_vb,mk,clean,,2.24,,,,,
 check,tilen00_e2_t512_n512_k512_dnst_sw_cbf16_dbf16_bk_t128x32_c1x1_vb,mk,clean,,3.04,,,,,
 check,tilen02_e2_t512_n512_k512_dnst_sw_cbf16_dbf16_bk_t256x96_c2x1_vb,mk,clean,,2.54,,,,,

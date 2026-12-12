@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,h32_d64_bf16,mk,clean,,0.08,,,,,
 check,q8_empty_even,mk,clean,,0.08,,,,,
 check,d128_compressed,mk,clean,,0.06,,,,,

@@ -1,9 +1,7 @@
 # Report: FlashInfer NVFP4 per-token quantization migration
 
-The checks for [plan.md](plan.md), run on 2026-11-16 with the standalone-TIRx toolchain pinned in
-`toolchain.toml` (tvm-tirx 0.1.0a5, tirx-kernels 7ab6f525, tirx-harness 370b7461) and the separated checker
-(d1991b96). Evidence: `python -m mvtools.accept flashinfer_nvfp4_quantize_per_token --stages verify checkers
-faults` and `--stages cost --timeout 1800 --workers 16` (`.scratch/migration-results/flashinfer_nvfp4_quantize_per_token/`).
+The checks for [plan.md](plan.md), run on 2026-11-16 with the standalone-TIRx toolchain (tvm-tirx 0.1.0a5, tirx-kernels 7ab6f525, tirx-harness 370b7461) and the separated checker
+(d1991b96). Evidence: [report.csv](report.csv).
 The local GPUs could not initialize CUDA, so every check ran offline with the `sm_100a` target.
 
 ## Verify

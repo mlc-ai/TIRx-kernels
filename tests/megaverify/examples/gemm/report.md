@@ -1,8 +1,7 @@
 # Report: FP16/BF16 GEMM migration
 
-The checks for [plan.md](plan.md), run with the standalone-TIRx toolchain pinned in `toolchain.toml`
-(2026-11-08). The evidence JSON files are in `.scratch/migration-results/gemm/`, written by
-`python -m mvtools.accept gemm`.
+The checks for [plan.md](plan.md), run with the standalone-TIRx toolchain
+(2026-11-08). Evidence: [report.csv](report.csv).
 
 ## Equivalence with the accepted port
 

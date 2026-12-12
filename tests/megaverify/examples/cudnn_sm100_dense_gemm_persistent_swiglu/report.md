@@ -1,9 +1,8 @@
 # Report: persistent dense GEMM with interleaved SwiGLU
 
-The checks of [plan.md](plan.md), run on 2026-11-14 with the standalone-TIRx toolchain pinned in `toolchain.toml`
+The checks of [plan.md](plan.md), run on 2026-11-14 with the standalone-TIRx toolchain
 (tvm-tirx 0.1.0a5, tirx-kernels 7ab6f525, tirx-harness 370b7461) and the separated checker (`MK_CHECKER=sep`).
-Checker evidence: `python -m mvtools.accept cudnn_sm100_dense_gemm_persistent_swiglu --stages verify checkers faults
---timeout 300 --workers 16 --jobs 12` (`.scratch/migration-results/cudnn_sm100_dense_gemm_persistent_swiglu/`).
+Checker evidence: [report.csv](report.csv).
 The local GPUs could not initialize CUDA (GPU 2 fell off), so every check ran offline with the `sm_100a` target.
 
 ## Verify

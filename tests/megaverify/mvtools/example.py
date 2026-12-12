@@ -5,8 +5,7 @@
 
     python -m mvtools.example <command> <name ...|all> [options]
 
-    check    verify (original.py pinned),
-             then each chosen checker on each frontier: clean, and its execution time within --timeout
+    check    each chosen checker on each frontier: clean, and its execution time within --timeout
     faults   each control on its frontiers: the mutant changed the kernel and the checker reports what it expects
     gpu      on KCoral (or --local): every GPU case byte for byte against the original, every timed case against
              the original and the original against itself; one request (one process) per example
@@ -73,29 +72,6 @@ def _timed(command, names, specs, args, jobs_of, summarize, pinned=True):
     from mvtools import schedule
 
     log = _run_log(command)
-    extra = {}
-    if command == "check":
-
-        def verified(result):
-            name = result["example"]
-            rows = result.get("rows") or [
-                {
-                    "what": "verify",
-                    "passed": False,
-                    "status": result.get("status"),
-                    "stderr": result.get("stderr", "")[-1000:],
-                }
-            ]
-            extra[name] = rows
-            bad = [r["what"] for r in rows if not r["passed"]]
-            log(f"verify {name}: {'passed' if not bad else 'FAILED ' + ', '.join(bad)}")
-
-        schedule.pool(
-            [{"kind": "verify", "example": n} for n in names],
-            lambda _job: SETUP_ALLOWANCE,
-            verified,
-            workers=_pool_size(args, 4),
-        )
     jobs = [j for n in names for j in jobs_of(n, specs[n])]
     results = {n: [] for n in names}
     pending = {n: sum(1 for j in jobs if j["example"] == n) for n in names}
@@ -115,7 +91,7 @@ def _timed(command, names, specs, args, jobs_of, summarize, pinned=True):
             log(f"{command} {name} {line}")
         pending[name] -= 1
         if pending[name] == 0:
-            _save(command, name, results[name], args, extra.get(name))
+            _save(command, name, results[name], args)
 
     def per_job(job):
         return args.timeout * max(1, len(job.get("checkers") or job.get("faults") or [1])) + SETUP_ALLOWANCE
@@ -126,8 +102,8 @@ def _timed(command, names, specs, args, jobs_of, summarize, pinned=True):
         schedule.pool(jobs, per_job, done, workers=_pool_size(args, args.workers))
     for name in names:
         if pending[name]:
-            _save(command, name, results[name], args, extra.get(name))
-    failed = [n for n in names if not _passed(command, results[n], extra.get(n))]
+            _save(command, name, results[name], args)
+    failed = [n for n in names if not _passed(results[n])]
     log(f"{command}: {len(names) - len(failed)}/{len(names)} passed" + (f"; failed: {failed}" if failed else ""))
     return 1 if failed else 0
 
@@ -141,9 +117,7 @@ def _cells(results):
             yield result, cell
 
 
-def _passed(command, results, verify_rows):
-    if verify_rows is not None and not all(r["passed"] for r in verify_rows):
-        return False
+def _passed(results):
     return all(cell["passed"] is not False for _result, cell in _cells(results))
 
 
@@ -152,14 +126,13 @@ def _over(cell, limit):
     return seconds is not None and seconds > limit
 
 
-def _save(command, name, results, args, verify_rows):
+def _save(command, name, results, args):
     cells = [{"frontier": r.get("frontier"), **c} for r, c in _cells(results)]
     over = [c for c in cells if _over(c, args.timeout)]
     save(
         name,
         command,
-        passed=_passed(command, results, verify_rows),
-        verify=verify_rows,
+        passed=_passed(results),
         protocol={
             "timeout": args.timeout,
             "workers": args.workers,

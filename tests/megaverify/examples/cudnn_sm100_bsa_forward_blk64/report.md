@@ -1,6 +1,6 @@
 # Report: cuDNN SM100 blk64 block-sparse attention forward migration
 
-The checks for [plan.md](plan.md), run on 2026-11-19 with the toolchain pinned in `toolchain.toml` (tvm-tirx
+The checks for [plan.md](plan.md), run on 2026-11-19 with the toolchain (tvm-tirx
 0.1.0, tirx-kernels 5a2ea35c, tirx-harness bf7b0e0c). Evidence: `python -m mvtools.example check|faults|gpu|cost
 cudnn_sm100_bsa_forward_blk64` (`check --unpinned`; `.scratch/example-results/cudnn_sm100_bsa_forward_blk64/`),
 summarized in [report.csv](report.csv).

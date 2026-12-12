@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,fp16_128x4_column_loop,mk,clean,,1.94,,,,,
 check,fp16_linear_persistent,mk,clean,,0.18,,,,,
 check,fp16_linear_one_block,mk,clean,,0.0,,,,,

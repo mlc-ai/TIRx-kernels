@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,basic_nondet,mk,clean,,0.35,,,,,
 check,basic_trivial,mk,clean,,0.01,,,,,
 check,page_table_nondet_ties,mk,clean,,0.37,,,,,

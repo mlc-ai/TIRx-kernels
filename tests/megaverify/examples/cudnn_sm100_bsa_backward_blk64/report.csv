@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,convert_sq17_skv130,mk,clean,,0.03,,,,,
 check,h1_sq640_skv256_kv4,mk,clean,,1.09,,,,,
 check,prepare_b2_h2_sq65,mk,clean,,0.07,,,,,

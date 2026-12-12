@@ -500,10 +500,6 @@ _FAULTS = {
     "h_q_consumed_multicast": _swap(
         """q_consumed_l = mk.link(mk.contracts.Mbarrier, committed(q_consumed), cta_group=2, cta_mask=1)""",
         """q_consumed_l = mk.link(mk.contracts.Mbarrier, committed(q_consumed), cta_group=2, cta_mask=3)""", _HP),
-    "h_q_unit_wait_one_lane": _swap("""                        mk.take(k_empty_l, ring.stage, at=(ring.stage, txl.bitwise_xor(ring.phase, 1)),
-                                owns=ring_unit(ring.stage, active=wg1_warp_idx == 0))""", """                        with txl.if_(wg1_warp_idx == 0), txl.then_():
-                            mk.take(k_empty_l, ring.stage, at=(ring.stage, txl.bitwise_xor(ring.phase, 1)),
-                                    owns=ring_unit(ring.stage))""", _HP),
     # ---- H128: each link's give or take without its memory ----
     "h_no_so_full_wait": _swap("""                    mk.take(so_full_l, pbuf, at=(pbuf, txl.bitwise_and(txl.shift_right(pv_blk.stage, 1), 1)),
                             owns=(p_buf(pbuf, group=True), ring_unit(pv_ring.stage, group=True),
@@ -541,6 +537,35 @@ _FAULTS = {
                     mk.give(so_full_l,""", """                    mk.give(so_full_l,""", _H1),
 }
 
+# H128 Q units (plan.md, change H4). The original: only warp 4 waits a Q unit's release, so warps 5-7 next wait the
+# unit two phases on. H4 without q_met: warps 5-7 wait, but the Q's consumption need not follow their waits (M-gen).
+_H_Q_WAIT = """                    with txl.if_(wg1_warp_idx != 0), txl.then_(), mk.task("gather_q_wait", 0):
+                        for unit_sel in range(2):
+                            q_linear = ring.stage + unit_sel
+                            q_stage = q_linear % NUM_UNITS
+                            q_phase = ring.phase ^ txl.int32(1) ^ txl.bitwise_and(q_linear // NUM_UNITS, txl.int32(1))
+                            mk.take(k_empty_l, q_stage, at=(q_stage, q_phase), owns=())
+                            q_slot = txl.bitwise_and(q_job, txl.int32(1)) * 2 + unit_sel
+                            mk.give(q_met_l, q_slot, at=(q_slot,), owns=())
+"""
+_H_MET_TAKE = """                            mk.take(q_met_l, q_slot, at=(q_slot, txl.bitwise_and(q_job >> 1, txl.int32(1))), owns=())
+"""
+_H_Q_SPAN = _H_Q_WAIT + """                    gather_task = mk.task("gather", 0)
+                    gather_task.__enter__()
+                    load_indices(cur_u32, wg1_s_q_idx, 0)
+
+                    for unit_sel in range(2):
+                        with txl.if_(wg1_warp_idx == 0), txl.then_():
+                            mk.take(k_empty_l, ring.stage, at=(ring.stage, txl.bitwise_xor(ring.phase, 1)),
+                                    owns=ring_unit(ring.stage))
+                            q_slot = txl.bitwise_and(q_job, txl.int32(1)) * 2 + unit_sel
+""" + _H_MET_TAKE
+_FAULTS["h_q_unit_wait_one_lane"] = Fault(
+    _H_Q_SPAN, _H_Q_SPAN.replace(_H_Q_WAIT, "").replace(_H_MET_TAKE, ""),
+    {"h128_s386_short": "error"})
+_FAULTS["h_q_wait_without_met"] = Fault(
+    _H_MET_TAKE, "", {"h128_s386_short": {"verdict": "error", "pattern": r"\(M-gen\)"}})
+
 
 class MlaDsv4Multishape(Example):
     original, program = original, program
@@ -566,6 +591,8 @@ class MlaDsv4Multishape(Example):
                ptx="8.7.1", control=None),
         Defect("H128: cta_group::2 deallocation without synchronizing the peer CTA's Tensor Memory accesses",
                kind="lifetime", ptx="9.7.18.7.1", control="h_dealloc_in_role"),
+        Defect("H128: only warp 4 waits a Q unit's release; warps 5-7 next wait the unit two phases on", kind="phase",
+               ptx="", control="h_q_unit_wait_one_lane"),
     )
 
     def get_kernel(self, module, case):

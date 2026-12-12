@@ -1,13 +1,7 @@
 # FlashInfer QK RMSNorm validation report
 
-Accepted offline on 2026-11-15 with the standalone-TIRx toolchain pinned in `toolchain.toml` and target
-`sm_100a`. Evidence under `.scratch/migration-results/flashinfer_qk_rmsnorm/` was produced by:
-
-```text
-MK_ARCH=sm_100a python -m mvtools.accept flashinfer_qk_rmsnorm --stages verify --timeout 1800 --workers 8 --jobs 12
-MK_ARCH=sm_100a python -m mvtools.accept flashinfer_qk_rmsnorm --stages checkers faults --timeout 1800 --workers 8 --jobs 12
-MK_ARCH=sm_100a python -m mvtools.accept flashinfer_qk_rmsnorm --stages cost --timeout 1800 --workers 16
-```
+Accepted offline on 2026-11-15 with the standalone-TIRx toolchain and target
+`sm_100a`. Evidence: [report.csv](report.csv).
 
 ## Accepted scope and source verification
 

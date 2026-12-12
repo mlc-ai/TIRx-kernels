@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,one_cta_static_fp4_t128_8_records,mk,clean,,1.03,,,,,
 check,pair_e4_t1024_n512_k512_dcst_sw_e5_e8v32_cf32_de4_bn_t128x256_c1x2_bpavs,mk,clean,,4.46,,,,,
 check,one_cta_dynamic_fp8_8_records,mk,clean,,0.85,,,,,

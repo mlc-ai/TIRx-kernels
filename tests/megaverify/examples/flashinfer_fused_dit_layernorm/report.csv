@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,grgb_nvfp4_b2_check,mk,clean,,0.26,,,,,
 check,rss_mxfp8_b2_check,mk,clean,,0.24,,,,,
 check,grgb_bf16_single_check,mk,clean,,0.18,,,,,

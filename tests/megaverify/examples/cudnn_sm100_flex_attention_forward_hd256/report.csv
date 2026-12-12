@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,cta1_varlen_gqa4_longformer,mk,clean,,2.58,,,,,
 check,cta1_fixed_gqa4_causal_fp16,mk,clean,,0.64,,,,,
 check,cta1_fixed_mha_empty_nolse,mk,clean,,0.41,,,,,

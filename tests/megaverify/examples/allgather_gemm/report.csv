@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,tp1_one_task_k64,mk,clean,,1.07,,,,,
 check,tp4_rank0_k320,mk,clean,,1.26,,,,,
 check,tp4_rank0_k256,mk,clean,,1.37,,,,,

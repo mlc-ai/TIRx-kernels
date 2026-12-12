@@ -1,8 +1,7 @@
 # Report: multi-CTA radix top-k migration
 
-The checks for [plan.md](plan.md), run with the standalone-TIRx toolchain pinned in `toolchain.toml`
-(2026-11-08). The evidence JSON files are in `.scratch/migration-results/radix_topk_multi_cta/`, written by
-`python -m mvtools.accept radix_topk_multi_cta`.
+The checks for [plan.md](plan.md), run with the standalone-TIRx toolchain
+(2026-11-08). Evidence: [report.csv](report.csv).
 
 ## Equivalence with the accepted port
 
@@ -34,7 +33,7 @@ common subexpression. The port's instruction stream (builtin calls in order) als
 
 The racecheck error on `ragged_mixed` is the original's every-CTA short-row copy, as in the accepted report.
 The frontier records it as the original's expected upstream verdict (`expected_verdicts`). mkcheck on the port
-must still be clean. With that, `python -m mvtools.accept radix_topk_multi_cta` passes all three stages.
+must still be clean. With that, `python -m mvtools.example check radix_topk_multi_cta` and `faults` pass.
 
 ## Soundness controls
 

@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,full_tiles,mk,clean,,1.01,,,,,
 check,pairwise_07,mk,clean,,3.88,,,,,
 check,dynamic_init_ckpt_one_cta,mk,clean,,4.53,,,,,

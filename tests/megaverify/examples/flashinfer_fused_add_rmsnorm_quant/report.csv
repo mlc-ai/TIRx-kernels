@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,fp16_e4m3_warp_reduce,mk,clean,,0.34,,,,,
 check,fp16_e4m3_cluster8_check,mk,clean,,4.29,,,,,
 check,fp16_e4m3_tpr8_check,mk,clean,,0.02,,,,,

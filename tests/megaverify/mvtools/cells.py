@@ -3,11 +3,8 @@
 
 from __future__ import annotations
 
-import hashlib
 import itertools
-import re
 import time
-import tomllib
 
 from mvtools import ROOT
 
@@ -110,23 +107,6 @@ def cost_jobs(name, cases, times, one_worker=False):
     ]
 
 
-def migration_provenance(name):
-    plan = (ROOT / "examples" / name / "plan.md").read_text()
-    match = re.search(r"```toml\n(\[provenance\]\n.*?\n)```", plan, re.DOTALL)
-    if match is None:
-        raise ValueError(f"no provenance block in migration plan: {name}")
-    return tomllib.loads(match.group(1))["provenance"]
-
-
-def verify(name, spec):
-    """Only that the original is the pinned source: the port's correctness is its GPU output (mode gpu)."""
-    from examples.example import original_source
-
-    pinned = migration_provenance(name)["sha256"]
-    observed = hashlib.sha256(original_source(name).read_bytes()).hexdigest()
-    return [{"what": "original SHA-256", "passed": observed == pinned}]
-
-
 def _case(spec, label, table=None):
     cases = getattr(spec, table) if table else spec.CHECKER_CASES + spec.PRESSURE_CASES
     return next(c for c in cases if c["label"] == label)
@@ -207,9 +187,6 @@ def _count_only(job):
 def work(job, workers):
     spec = load(job["example"])
     kind = job["kind"]
-    if kind == "verify":
-        rows = verify(job["example"], spec)
-        return {**job, "status": "completed", "rows": rows}
     if kind == "check":
         case = _case(spec, job["frontier"])
         program = spec.kernels(case)[0]

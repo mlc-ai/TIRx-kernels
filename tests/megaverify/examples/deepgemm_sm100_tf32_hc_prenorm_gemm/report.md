@@ -1,8 +1,7 @@
 # DeepGEMM SM100 TF32 HC prenorm GEMM validation report
 
-Accepted offline on 2026-11-15 with the standalone-TIRx toolchain pinned in `toolchain.toml` and target
-`sm_100a`. Evidence is under
-`.scratch/migration-results/deepgemm_sm100_tf32_hc_prenorm_gemm/`. The accepted checker scope is
+Accepted offline on 2026-11-15 with the standalone-TIRx toolchain and target
+`sm_100a`. Evidence: [report.csv](report.csv). The accepted checker scope is
 `enable_pdl=False`; the source-faithful PDL path remains in `program.py` and is reserved for GPU comparison.
 CUDA could not initialize locally, so GPU correctness remains pending.
 

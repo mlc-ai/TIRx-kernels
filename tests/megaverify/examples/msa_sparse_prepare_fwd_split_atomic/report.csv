@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,varlen_b3,mk,clean,,0.12,,,,,
 check,over_topk_invalid,mk,clean,,0.07,,,,,
 check,long_rows,mk,clean,,0.01,,,,,

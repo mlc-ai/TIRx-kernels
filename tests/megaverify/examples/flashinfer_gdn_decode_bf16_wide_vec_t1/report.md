@@ -1,13 +1,6 @@
 # FlashInfer BF16 wide-vector T1 GDN decode validation report
 
-Accepted offline on 2026-11-16 for `sm_100a`. Final structural, checker, fault, and cost evidence is in:
-
-```text
-.scratch/migration-results/flashinfer_gdn_decode_bf16_wide_vec_t1/run-2026-11-16T035407.128584+0000.json
-.scratch/migration-results/flashinfer_gdn_decode_bf16_wide_vec_t1/run-2026-11-16T034631.622473+0000.json
-.scratch/migration-results/flashinfer_gdn_decode_bf16_wide_vec_t1/run-2026-11-16T034922.094270+0000.json
-.scratch/migration-results/flashinfer_gdn_decode_bf16_wide_vec_t1/run-2026-11-16T035249.846798+0000.json
-```
+Accepted offline on 2026-11-16 for `sm_100a`. Evidence: [report.csv](report.csv).
 
 The recorded toolchain is `apache-tvm-tirx 0.1.0a5`, `apache-tvm-ffi 0.1.15.post2`,
 `tirx-kernels 0.1.2.post2.dev15+g7ab6f5252`, and `tirx-harness 0.1.2.post3.dev16+g370b7461a`.

@@ -1,10 +1,7 @@
 # Report: single-CTA radix top-k migration
 
-The checks for [plan.md](plan.md), run on 2026-11-15 with the standalone-TIRx toolchain pinned in
-`toolchain.toml` (tvm-tirx 0.1.0a5, tirx-kernels 7ab6f525, tirx-harness 370b7461) and the separated checker.
-Evidence: `python -m mvtools.accept radix_topk_single_cta --stages verify checkers faults --timeout 1800
---workers 8 --jobs 12` and `--stages cost --timeout 1800 --workers 16`
-(`.scratch/migration-results/radix_topk_single_cta/`). The local GPUs could not
+The checks for [plan.md](plan.md), run on 2026-11-15 with the standalone-TIRx toolchain (tvm-tirx 0.1.0a5, tirx-kernels 7ab6f525, tirx-harness 370b7461) and the separated checker.
+Evidence: [report.csv](report.csv). The local GPUs could not
 initialize CUDA, so every check ran offline with the `sm_100a` target.
 
 ## Verify

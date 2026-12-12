@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,n2_h64_tmem1,mk,clean,,0.12,,,,,
 check,one_page_sm4,mk,clean,,0.05,,,,,
 check,sm2_split_query,mk,clean,,0.11,,,,,

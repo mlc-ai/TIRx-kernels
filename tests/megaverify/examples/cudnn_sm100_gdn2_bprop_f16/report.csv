@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,ring_wrap_one_cta,mk,clean,,5.45,,,,,
 check,dynamic_two_cta,mk,clean,,11.54,,,,,
 check,sort_64_rows,mk,clean,,4.37,,,,,

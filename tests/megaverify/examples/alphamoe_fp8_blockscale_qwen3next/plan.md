@@ -3,7 +3,7 @@
 ## Pinned original
 
 `original.py` is the complete AlphaMoE module from the standalone
-`apache/tvm-tirx` kernel collection pinned by `toolchain.toml`.  It is copied
+`apache/tvm-tirx` kernel collection.  It is copied
 without edits from `tirx_kernels/moe/alphamoe_fp8_blockscale_qwen3next.py`.
 
 ```toml

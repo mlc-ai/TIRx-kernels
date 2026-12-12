@@ -1,9 +1,7 @@
 # Report: FlashAttention-4 forward migration
 
-The checks for [plan.md](plan.md), run on 2026-11-18 with the toolchain pinned in `toolchain.toml` (tvm-tirx 0.1.0,
-tirx-kernels 5a2ea35c, tirx-harness bf7b0e0c). Evidence: `python -m mvtools.accept flash_attention4 --stages verify
-checkers faults --timeout 2400 --workers 8 --jobs 4` and `--stages cost --timeout 2400 --workers 8`
-(`.scratch/migration-results/flash_attention4/`).
+The checks for [plan.md](plan.md), run on 2026-11-18 with the toolchain (tvm-tirx 0.1.0,
+tirx-kernels 5a2ea35c, tirx-harness bf7b0e0c). Evidence: [report.csv](report.csv).
 
 ## Verify
 

@@ -1,6 +1,6 @@
 # Report: MoE block-scaled grouped GEMM dGLU+dBias port
 
-The checks for [plan.md](plan.md), run on 2026-11-19 with the toolchain pinned in `toolchain.toml` (tvm-tirx 0.1.0,
+The checks for [plan.md](plan.md), run on 2026-11-19 with the toolchain (tvm-tirx 0.1.0,
 TIRx-kernels 5a2ea35c, TIRx-harness bf7b0e0c). Evidence:
 `.scratch/example-results/cudnn_sm100_moe_blockscaled_grouped_gemm_dglu_dbias/` from `python -m mvtools.example
 {check --unpinned, faults --unpinned, cost, gpu} cudnn_sm100_moe_blockscaled_grouped_gemm_dglu_dbias`; the rows are in

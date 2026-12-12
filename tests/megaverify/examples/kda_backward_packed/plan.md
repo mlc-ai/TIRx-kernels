@@ -253,6 +253,12 @@ word-cache cells), `p2_compute` returns warp group 1's dO cells to the launch af
   through barrier 5. The port adds `b_work_free` (4 slots, count 3): those three warps arrive after each read
   (`bar.warp.sync`, then lane 0), and the loader's elected lane waits for the slot's previous round before the store
   (the first round passes on the initial phase). Reached when a CTA runs five or more items after its streams.
+- Repair (both megakernels, dO slots): in round r the loader reuses dO slot r % 2 after waiting `dh_done` for round
+  r - 2's dh MMA. `dh_done` completes once per round, so the dh MMA of round r - 1 (whose dO the loader issued a round
+  earlier) can complete the next phase first; the loader's parity wait then refers to round r's phase, which needs
+  the dO the loader issues after it: a deadlock. The port gives each slot its own release (`b_do_free`, 2 slots,
+  committed with `dh_done`); the loader waits its slot's previous phase, whose next phase needs the loader's next dO
+  in that slot. The compute warps take the last two rounds' slots from it as they took them from `dh_done`.
 - Repair (extended fused, pass 2): after their `chunk_done` wait the strong warps write their caches over the V
   stage and the dbp partials (TT[12:18]), which every compute thread reads earlier in the cycle. Those reads reach
   the strong warps only through the MMA's `tcgen05.commit` on `chunk_done`, and a commit releases no access of its

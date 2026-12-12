@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,split_h8_c6_hpc1_f5,mk,clean,,3.38,,,,,
 check,split_h8_c6_hpc2_f1,mk,clean,,3.51,,,,,
 check,packed_h8_cut_c5,mk,clean,,4.32,,,,,

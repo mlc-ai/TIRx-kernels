@@ -1,13 +1,6 @@
 # FlashInfer BF16 ILP4 GDN decode validation report
 
-Accepted offline on 2026-11-16 for `sm_100a`.  Final structural, checker, fault, and cost evidence is in:
-
-```text
-.scratch/migration-results/flashinfer_gdn_decode_bf16_ilp4/run-2026-11-16T030025.661303+0000.json
-.scratch/migration-results/flashinfer_gdn_decode_bf16_ilp4/run-2026-11-16T025345.213784+0000.json
-.scratch/migration-results/flashinfer_gdn_decode_bf16_ilp4/run-2026-11-16T025246.967642+0000.json
-.scratch/migration-results/flashinfer_gdn_decode_bf16_ilp4/run-2026-11-16T025930.820179+0000.json
-```
+Accepted offline on 2026-11-16 for `sm_100a`.  Evidence: [report.csv](report.csv).
 
 The recorded toolchain is `apache-tvm-tirx 0.1.0a5`, `apache-tvm-ffi 0.1.15.post2`,
 `tirx-kernels 0.1.2.post2.dev15+g7ab6f5252`, and `tirx-harness 0.1.2.post3.dev16+g370b7461a`.

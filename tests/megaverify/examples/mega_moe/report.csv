@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,rank1-sm148-token97,mk,clean,,5.89,,,,,
 check,rank1-sm2-token1,mk,clean,,0.92,,,,,
 check,rank1-sm2-token97,mk,clean,,2.81,,,,,

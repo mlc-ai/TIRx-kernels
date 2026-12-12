@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,k_multistage_pdl,mk,clean,,1.72,,,,,
 check,one_cta_empty_edges_12_tiles,mk,clean,,3.51,,,,,
 check,one_cta_routing_tail_16_tiles,mk,clean,,4.9,,,,,

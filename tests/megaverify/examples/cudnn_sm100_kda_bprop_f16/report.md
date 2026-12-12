@@ -1,6 +1,6 @@
 # Report: cuDNN SM100 KDA FP16/BF16 backward port
 
-The checks for [plan.md](plan.md), run on 2026-11-20 with the toolchain pinned in `toolchain.toml` (tvm-tirx 0.1.0, TIRx-harness bf7b0e0c). Evidence: `.scratch/example-results/cudnn_sm100_kda_bprop_f16/` from `python -m mvtools.example {check --unpinned, faults, cost, gpu} cudnn_sm100_kda_bprop_f16`; the rows are in [report.csv](report.csv). Every case is the ordered launch sequence (prologue, main). The port follows [cudnn_sm100_gdn_prefill_f16](../cudnn_sm100_gdn_prefill_f16/report.md) where the change is the same (plan.md, change numbering).
+The checks for [plan.md](plan.md), run on 2026-11-20 with the toolchain (tvm-tirx 0.1.0, TIRx-harness bf7b0e0c). Evidence: `.scratch/example-results/cudnn_sm100_kda_bprop_f16/` from `python -m mvtools.example {check --unpinned, faults, cost, gpu} cudnn_sm100_kda_bprop_f16`; the rows are in [report.csv](report.csv). Every case is the ordered launch sequence (prologue, main). The port follows [cudnn_sm100_gdn_prefill_f16](../cudnn_sm100_gdn_prefill_f16/report.md) where the change is the same (plan.md, change numbering).
 
 ## Differences from the original
 

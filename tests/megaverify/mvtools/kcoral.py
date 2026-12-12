@@ -4,46 +4,18 @@
 from __future__ import annotations
 
 import hashlib
-import importlib.metadata
 import json
 import shutil
 import tarfile
 import tempfile
-import tomllib
 import uuid
 from pathlib import Path
 
+import tirx_harness
+
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def _toolchain():
-    return tomllib.loads((ROOT / "toolchain.toml").read_text())
-
-
-def _git_pin(value):
-    return value.rsplit("@", 1)[1]
-
-
-def _installed_kernels():
-    import tirx_kernels
-
-    distribution = importlib.metadata.distribution("tirx-kernels")
-    direct = json.loads(distribution.read_text("direct_url.json") or "{}")
-    commit = direct.get("vcs_info", {}).get("commit_id")
-    expected = _git_pin(_toolchain()["kernels"])
-    if commit != expected:
-        raise ValueError(f"tirx-kernels commit {commit!r} does not match pin {expected}")
-    return distribution, Path(tirx_kernels.__file__).resolve().parent
-
-
-def manifest():
-    distribution, _ = _installed_kernels()
-    return {
-        "distribution": "tirx-kernels",
-        "version": distribution.version,
-        "git_revision": _git_pin(_toolchain()["kernels"]),
-        "kernels": [],
-    }
+# The examples are part of TIRx-kernels (tests/megaverify): their originals are this checkout's tirx_kernels.
+REPOSITORY = ROOT.parents[1]
 
 
 def verify_source(source):
@@ -55,8 +27,7 @@ def verify_source(source):
 
 
 def ensure_source():
-    _, package = _installed_kernels()
-    return verify_source(package.parent)
+    return verify_source(REPOSITORY)
 
 
 def retain_snapshot(archive, digest, file_hashes):
@@ -105,8 +76,14 @@ def snapshot(extra=None):
     stage = directory / "snapshot"
     stage.mkdir()
     shutil.copytree(ROOT / "examples", stage / "examples", ignore=_snapshot_ignore)
-    # The examples import MegaVerify as tirx_harness.megaverify: the server's TIRx Harness must include it.
     shutil.copytree(ROOT / "mvtools", stage / "mvtools", ignore=_snapshot_ignore)
+    # The examples import MegaVerify (tirx_harness.megaverify); GPU compilation needs its Python sources, not the
+    # checker's native build (target, ignored).
+    harness = Path(tirx_harness.__file__).parent
+    shutil.copytree(harness, stage / "tirx_harness", ignore=_snapshot_ignore)
+    # Its version is read from the distribution's metadata.
+    (metadata,) = harness.parent.glob("tirx_harness-*.dist-info")
+    shutil.copytree(metadata, stage / metadata.name)
     shutil.copytree(source / "tirx_kernels", stage / "tirx_kernels", ignore=_snapshot_ignore)
     for name, path in (extra or {}).items():
         (stage / name).parent.mkdir(parents=True, exist_ok=True)

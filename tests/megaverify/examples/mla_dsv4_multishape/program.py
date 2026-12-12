@@ -1933,6 +1933,9 @@ def make_h128_kernel(s_q, topk, swa_rows, comp_rows, *, backend_config=None):
         valid_empty = txl.MBarrier(pool, 4)
         clc_response_ready = txl.TMABar(pool, 1)
         clc_empty = txl.MBarrier(pool, 1)
+        # Repair (plan.md, H4): gather warps 5-7 report their wait on each Q unit's release to warp 4, per job parity
+        # and Q unit.
+        q_met = txl.MBarrier(pool, 4)
 
         clc_response = pool.alloc((4,), "uint32", align=16)
         tmem_start_addr = pool.alloc((1,), "uint32", align=4)
@@ -2014,6 +2017,7 @@ def make_h128_kernel(s_q, topk, swa_rows, comp_rows, *, backend_config=None):
         t_out_empty_l = mk.link(mk.contracts.Mbarrier, t_out_empty, remote=0)
         li_full_l = mk.link(mk.contracts.Mbarrier, li_full)
         li_empty_l = mk.link(mk.contracts.Mbarrier, li_empty)
+        q_met_l = mk.link(mk.contracts.Mbarrier, q_met)
         stats_relay = mk.link(mk.contracts.NamedBarrier, count=256, rendezvous=True)
 
         # This CTA (permissions of the cluster-scope attention task name their CTA explicitly).
@@ -2269,6 +2273,10 @@ def make_h128_kernel(s_q, topk, swa_rows, comp_rows, *, backend_config=None):
                                         ),
                                         txl.uint32(count),
                                     )
+                            with txl.unroll(4) as qm:
+                                txl.ptx["mbarrier.init.shared.b64"](
+                                    txl.cuda.cvta_generic_to_shared(txl.address_of(q_met.buf[qm])), txl.uint32(3)
+                                )
                             txl.ptx["fence.mbarrier_init.release.cluster"]()
                 with txl.else_():
                     with txl.if_(warp_idx == 2):
@@ -2528,20 +2536,34 @@ def make_h128_kernel(s_q, topk, swa_rows, comp_rows, *, backend_config=None):
                         )
                         mk.give(launcher, reader_id, owns=cells)
 
+                q_job = txl.local_scalar("int32", init=0)
                 with txl.while_(jobs.valid != 0):
                     wg1_s_q_idx = scheduled_q_idx(jobs.block_idx)
                     wg1_topk_len = txl.local_scalar("int32")
                     txl.ptx.ld.global_.s32(wg1_topk_len, topk_lens.ptr_to([wg1_s_q_idx]))
                     wg1_num_k_blocks = txl.max((wg1_topk_len + B_TOPK - 1) // B_TOPK, 1)
+                    # Port (plan.md): every gather lane waits the Q units' release (warp 4's lane writes them), so
+                    # each lane's next wait on a unit is on the phase after one it observed. Repair (plan.md, H4):
+                    # warps 5-7 report each wait to warp 4, which copies Q only then, so a unit's next phase (the Q's
+                    # consumption) completes only after every lane's wait has returned (M-gen).
+                    with txl.if_(wg1_warp_idx != 0), txl.then_(), mk.task("gather_q_wait", 0):
+                        for unit_sel in range(2):
+                            q_linear = ring.stage + unit_sel
+                            q_stage = q_linear % NUM_UNITS
+                            q_phase = ring.phase ^ txl.int32(1) ^ txl.bitwise_and(q_linear // NUM_UNITS, txl.int32(1))
+                            mk.take(k_empty_l, q_stage, at=(q_stage, q_phase), owns=())
+                            q_slot = txl.bitwise_and(q_job, txl.int32(1)) * 2 + unit_sel
+                            mk.give(q_met_l, q_slot, at=(q_slot,), owns=())
                     gather_task = mk.task("gather", 0)
                     gather_task.__enter__()
                     load_indices(cur_u32, wg1_s_q_idx, 0)
 
                     for unit_sel in range(2):
-                        # Port (plan.md): every gather lane waits the Q unit's release (warp 4's lane writes it), so
-                        # each lane's next wait on the unit is on the phase after one it observed.
-                        mk.take(k_empty_l, ring.stage, at=(ring.stage, txl.bitwise_xor(ring.phase, 1)),
-                                owns=ring_unit(ring.stage, active=wg1_warp_idx == 0))
+                        with txl.if_(wg1_warp_idx == 0), txl.then_():
+                            mk.take(k_empty_l, ring.stage, at=(ring.stage, txl.bitwise_xor(ring.phase, 1)),
+                                    owns=ring_unit(ring.stage))
+                            q_slot = txl.bitwise_and(q_job, txl.int32(1)) * 2 + unit_sel
+                            mk.take(q_met_l, q_slot, at=(q_slot, txl.bitwise_and(q_job >> 1, txl.int32(1))), owns=())
                         # Port (plan.md): the unit's arm, which the source's MMA thread made before its wait, by the leader's
                         # first gather warp after the unit's release and before its copies; the MMA only waits (a give
                         # and its take belong to different Tile occurrences).
@@ -2570,6 +2592,7 @@ def make_h128_kernel(s_q, topk, swa_rows, comp_rows, *, backend_config=None):
                             mk.give(k_ready_l, ring.stage, at=(ring.stage,), owns=ring_unit(ring.stage),
                                     completion="target")
                         ring.advance()
+                    txl.assign(q_job, q_job + txl.int32(1))
                     with txl.serial(wg1_num_k_blocks, unroll=False) as k:
                         with txl.if_(k + 1 < wg1_num_k_blocks), txl.then_():
                             load_indices(nxt_u32, wg1_s_q_idx, k + 1)

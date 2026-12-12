@@ -178,7 +178,7 @@ class Example:
     cost = ()
     bench = ()
     gpu_skip = {}                   # frontier label -> why it cannot run on a GPU (excluded from GPU_CASES)
-    original_skip = {}              # GPU case label -> why the original cannot run it (it hangs or faults: its
+    original_skip = {}              # GPU case label -> why the original cannot run it (it hangs, faults or races: its
                                     # defect): ours runs alone, untimed
     faults = {}
     defects = ()                    # the original's defects the checker found (Defect)

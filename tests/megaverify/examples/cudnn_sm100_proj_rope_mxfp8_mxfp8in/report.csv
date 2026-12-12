@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,t128_ctas26,mk,clean,,13.95,,,,,
 faults,arm_before_copies@t128_ctas26,mk,error,error,,,,,,
 faults,no_acc_fence@t128_ctas26,mk,warning,warning,,,,,,

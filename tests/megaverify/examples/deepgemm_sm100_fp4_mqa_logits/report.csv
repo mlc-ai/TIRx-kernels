@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,q14_kv768_deep,mk,clean,,0.45,,,,,
 check,tail_q7_kv300_sm2,mk,clean,,0.2,,,,,
 check,compressed_kv1024,mk,clean,,0.1,,,,,

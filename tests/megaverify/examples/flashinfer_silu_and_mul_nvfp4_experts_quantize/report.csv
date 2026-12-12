@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,fp16_uneven_partition_check,mk,clean,,0.01,,,,,
 check,fp16_full_mask_check,mk,clean,,0.14,,,,,
 check,fp16_padded_k_subwarp_check,mk,clean,,0.01,,,,,

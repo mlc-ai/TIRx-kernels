@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,next3_h32_d64_bf16,mk,clean,,0.07,,,,,
 check,deep_b7_n2,mk,clean,,0.26,,,,,
 check,one_page_sm4,mk,clean,,0.04,,,,,

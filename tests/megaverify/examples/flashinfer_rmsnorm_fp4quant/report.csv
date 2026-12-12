@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,nv_fp16_subwarp_check,mk,clean,,0.01,,,,,
 check,mx_bf16_subwarp_check,mk,clean,,0.01,,,,,
 check,nv_bf16_tpr64_check,mk,clean,,0.1,,,,,

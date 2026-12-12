@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,bf16_plain_r2_l4096_k128_tie_heavy,mk,clean,,0.23,,,,,
 check,f16_plain_r2_l2048_k512,mk,clean,,0.16,,,,,
 check,f32_plain_r2_l4096_k256,mk,clean,,0.31,,,,,

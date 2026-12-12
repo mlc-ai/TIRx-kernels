@@ -1,10 +1,7 @@
 # Report: DeepGEMM SM100 FP8/FP4 1D1D GEMM migration
 
-The checks for [plan.md](plan.md), run on 2026-11-16 with the standalone-TIRx toolchain pinned in
-`toolchain.toml` (tvm-tirx 0.1.0a5, tirx-kernels 7ab6f525, tirx-harness 370b7461) and the separated checker with
-predicated Mbarrier gives (`pred=`) and the `mapa_generic` arrive spelling. Evidence: `python -m mvtools.accept
-deepgemm_sm100_fp8_fp4_gemm_1d1d --stages verify checkers faults --timeout 1800 --workers 8 --jobs 10` and
-`--stages cost --timeout 1800 --workers 16` (`.scratch/migration-results/deepgemm_sm100_fp8_fp4_gemm_1d1d/`). The
+The checks for [plan.md](plan.md), run on 2026-11-16 with the standalone-TIRx toolchain (tvm-tirx 0.1.0a5, tirx-kernels 7ab6f525, tirx-harness 370b7461) and the separated checker with
+predicated Mbarrier gives (`pred=`) and the `mapa_generic` arrive spelling. Evidence: [report.csv](report.csv). The
 local GPUs could not initialize CUDA, so every check ran offline with the `sm_100a` target.
 
 ## Verify

@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,dqk576_rope_topk512,mk,clean,,2.34,,,,,
 check,dqk576_skip_last_block,mk,clean,,1.04,,,,,
 check,dqk512_sink_topk512,mk,clean,,1.81,,,,,

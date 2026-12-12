@@ -430,6 +430,10 @@ def make_native_mega_kernel(HQ: int, HV: int, static_grid=None, *, backend_confi
         # waits before the next word overwrites it.
         b_work_free = txl.MBarrier(smem, ITEM_RING)
         b_work_free.init(3)
+        # Repair (plan.md, Defects): a dO slot's own release (the dh MMA's commit), which the loader waits two
+        # rounds later; dh_done alone could pass a generation before the loader's wait returned (M-gen).
+        b_do_free = txl.TCGen05Bar(smem, 2)
+        b_do_free.init(1)
         s_ident = smem.alloc((256,), "bfloat16", align=128)
 
         # ---- MK: links on the source's barriers and flags (plan.md, native megakernel) ----------------------------
@@ -457,6 +461,7 @@ def make_native_mega_kernel(HQ: int, HV: int, static_grid=None, *, backend_confi
         l_dhb_stored = link(b_dhb_stored)
         LMBS = {nm: link(MB[nm]) for nm in MB}
         LTCS = {nm: link(TC[nm]) for nm in TC}
+        l_do_free = link(b_do_free)
         # Item phase.
         l_in_full, l_eg_full, l_mid_free = link(b_in_full), link(b_eg_full), link(b_mid_free)
         l_do_full, l_do_empty = link(b_do_full), link(b_do_empty)
@@ -1366,7 +1371,11 @@ def make_native_mega_kernel(HQ: int, HV: int, static_grid=None, *, backend_confi
                         pdo = B_DO + (par ^ txl.int32(1)) * txl.int32(2)
                         mk.take(LTCS["dh_done"], 0, at=(0, par ^ txl.int32(1)),
                                 owns=(tmem(TM_DH, TM_DH + 128), tmem_t1(par ^ txl.int32(1)), tmem_kb(par ^ txl.int32(1)),
-                                      tt(B_DV2, B_DV2 + 2), tt(pdo, pdo + 2, keep=do_tail)))
+                                      tt(B_DV2, B_DV2 + 2)))
+                        with txl.if_(do_tail), txl.then_():
+                            mk.take(l_do_free, par ^ txl.int32(1),
+                                    at=(par ^ txl.int32(1), ((bcyc - txl.int32(1)) >> 1) & txl.int32(1)),
+                                    owns=tt(pdo, pdo + 2))
                         mk.give(l_bar5, kk_, at=BAR5, owns=tt(pdo, pdo + 2, keep=do_tail))
                     txl.ptx[TC_FENCE_AFTER]()
                     txl.ptx[FENCE_ASYNC]()
@@ -1487,8 +1496,8 @@ def make_native_mega_kernel(HQ: int, HV: int, static_grid=None, *, backend_confi
                 lpar = (bcyc & txl.int32(1)) ^ txl.int32(1)
                 ldo = B_DO + lpar * txl.int32(2)
                 mk.take(LTCS["dh_done"], 0, at=(0, (bcyc & txl.int32(1)) ^ txl.int32(1)),
-                        owns=(tmem(TM_DH, TM_DH + 128), tmem_t1(lpar), tmem_kb(lpar), tt(B_DV2, B_DV2 + 2),
-                              tt(ldo, ldo + 2)))
+                        owns=(tmem(TM_DH, TM_DH + 128), tmem_t1(lpar), tmem_kb(lpar), tt(B_DV2, B_DV2 + 2)))
+                mk.take(l_do_free, lpar, at=(lpar, ((bcyc - txl.int32(1)) >> 1) & txl.int32(1)), owns=tt(ldo, ldo + 2))
                 txl.ptx[TC_FENCE_AFTER]()
                 txl.ptx[TC_LD32](*(acc[i] for i in range(32)), tmem_at(TM_DH + wg * 64))
                 txl.ptx[TC_LD32](*(acc[32 + i] for i in range(32)), tmem_at(TM_DH + wg * 64 + 32))
@@ -2621,7 +2630,8 @@ def make_native_mega_kernel(HQ: int, HV: int, static_grid=None, *, backend_confi
                                         )
                                         mma_chain_ta(tm, TM_DH, kb_col, op_dv2_k, ID_128x128_NB, True)
                                         mk.give(LTCS["dh_done"], 0, at=(0,), completion="tcgen05",
-                                                owns=(tmem(TM_DH, TM_DH + 128), t1_set, kb_set, tt(B_DV2, B_DV2 + 2), do_slot))
+                                                owns=(tmem(TM_DH, TM_DH + 128), t1_set, kb_set, tt(B_DV2, B_DV2 + 2)))
+                                        mk.give(l_do_free, par, at=(par,), completion="tcgen05", owns=do_slot)
                                     mphase_end()
                                     txl.assign(bcyc, bcyc + txl.int32(1))
                                 mk.give(launcher, kk_, owns=tmem(TM_BW, TM_QT))
@@ -2860,7 +2870,8 @@ def make_native_mega_kernel(HQ: int, HV: int, static_grid=None, *, backend_confi
                                     lphase("blw-do")
                                     do_slot = tt(B_DO + par * 2, B_DO + par * 2 + 2)
                                     with txl.if_(rn > txl.int32(1)), txl.then_():
-                                        mk.take(LTCS["dh_done"], 0, at=(0, par), owns=do_slot)
+                                        mk.take(l_do_free, par, at=(par, ((bcyc >> 1) & txl.int32(1)) ^ txl.int32(1)),
+                                                owns=do_slot)
                                     lphase("bl-do")
                                     with txl.if_(elected()), txl.then_():
                                         mk.take(launcher, lid(kk_, rn), owns=R(tok_rows(do_v, tok0, CHUNK, hv)))
@@ -3902,6 +3913,10 @@ def make_mega_kernel(HQ: int, HV: int, static_grid=None, item_only=False, *, bac
         # waits before the next word overwrites it.
         b_work_free = txl.MBarrier(smem, ITEM_RING)
         b_work_free.init(3)
+        # Repair (plan.md, Defects): a dO slot's own release (the dh MMA's commit), which the loader waits two
+        # rounds later; dh_done alone could pass a generation before the loader's wait returned (M-gen).
+        b_do_free = txl.TCGen05Bar(smem, 2)
+        b_do_free.init(1)
         s_ident = smem.alloc((256,), "bfloat16", align=128)
 
         # ---- MK: links on the source's barriers and flags (plan.md, native megakernel) ----------------------------
@@ -3928,6 +3943,7 @@ def make_mega_kernel(HQ: int, HV: int, static_grid=None, item_only=False, *, bac
         l_dhb_stored = link(b_dhb_stored)
         LMBS = {nm: link(MB[nm]) for nm in MB}
         LTCS = {nm: link(TC[nm]) for nm in TC}
+        l_do_free = link(b_do_free)
         # Item phase.
         l_in_full, l_eg_full, l_mid_free = link(b_in_full), link(b_eg_full), link(b_mid_free)
         l_do_full, l_do_empty = link(b_do_full), link(b_do_empty)
@@ -4871,7 +4887,11 @@ def make_mega_kernel(HQ: int, HV: int, static_grid=None, item_only=False, *, bac
                         pdo = B_DO + (par ^ txl.int32(1)) * txl.int32(2)
                         mk.take(LTCS["dh_done"], 0, at=(0, par ^ txl.int32(1)),
                                 owns=(tmem(TM_DH, TM_DH + 128), tmem_t1(par ^ txl.int32(1)), tmem_kb(par ^ txl.int32(1)),
-                                      tt(B_DV2, B_DV2 + 2), tt(pdo, pdo + 2, keep=do_tail)))
+                                      tt(B_DV2, B_DV2 + 2)))
+                        with txl.if_(do_tail), txl.then_():
+                            mk.take(l_do_free, par ^ txl.int32(1),
+                                    at=(par ^ txl.int32(1), ((bcyc - txl.int32(1)) >> 1) & txl.int32(1)),
+                                    owns=tt(pdo, pdo + 2))
                         mk.give(l_bar5, kk_, at=BAR5, owns=tt(pdo, pdo + 2, keep=do_tail))
                     txl.ptx[TC_FENCE_AFTER]()
                     txl.ptx[FENCE_ASYNC]()
@@ -4999,8 +5019,8 @@ def make_mega_kernel(HQ: int, HV: int, static_grid=None, item_only=False, *, bac
                 lpar = (bcyc & txl.int32(1)) ^ txl.int32(1)
                 ldo = B_DO + lpar * txl.int32(2)
                 mk.take(LTCS["dh_done"], 0, at=(0, (bcyc & txl.int32(1)) ^ txl.int32(1)),
-                        owns=(tmem(TM_DH, TM_DH + 128), tmem_t1(lpar), tmem_kb(lpar), tt(B_DV2, B_DV2 + 2),
-                              tt(ldo, ldo + 2)))
+                        owns=(tmem(TM_DH, TM_DH + 128), tmem_t1(lpar), tmem_kb(lpar), tt(B_DV2, B_DV2 + 2)))
+                mk.take(l_do_free, lpar, at=(lpar, ((bcyc - txl.int32(1)) >> 1) & txl.int32(1)), owns=tt(ldo, ldo + 2))
                 txl.ptx[TC_FENCE_AFTER]()
                 txl.ptx[TC_LD32](*(acc[i] for i in range(32)), tmem_at(TM_DH + wg * 64))
                 txl.ptx[TC_LD32](*(acc[32 + i] for i in range(32)), tmem_at(TM_DH + wg * 64 + 32))
@@ -7085,7 +7105,8 @@ def make_mega_kernel(HQ: int, HV: int, static_grid=None, item_only=False, *, bac
                                         )
                                         mma_chain_ta(tm, TM_DH, kb_col, op_dv2_k, ID_128x128_NB, True)
                                         mk.give(LTCS["dh_done"], 0, at=(0,), completion="tcgen05",
-                                                owns=(tmem(TM_DH, TM_DH + 128), t1_set, kb_set, tt(B_DV2, B_DV2 + 2), do_slot))
+                                                owns=(tmem(TM_DH, TM_DH + 128), t1_set, kb_set, tt(B_DV2, B_DV2 + 2)))
+                                        mk.give(l_do_free, par, at=(par,), completion="tcgen05", owns=do_slot)
                                     mphase_end()
                                     txl.assign(bcyc, bcyc + txl.int32(1))
                                 mk.give(launcher, kk_, owns=tmem(TM_BW, TM_QT))
@@ -7324,7 +7345,8 @@ def make_mega_kernel(HQ: int, HV: int, static_grid=None, item_only=False, *, bac
                                     lphase("blw-do")
                                     do_slot = tt(B_DO + par * 2, B_DO + par * 2 + 2)
                                     with txl.if_(rn > txl.int32(1)), txl.then_():
-                                        mk.take(LTCS["dh_done"], 0, at=(0, par), owns=do_slot)
+                                        mk.take(l_do_free, par, at=(par, ((bcyc >> 1) & txl.int32(1)) ^ txl.int32(1)),
+                                                owns=do_slot)
                                     lphase("bl-do")
                                     with txl.if_(elected()), txl.then_():
                                         mk.take(launcher, lid(kk_, rn), owns=R(tok_rows(do_v, tok0, CHUNK, hv)))

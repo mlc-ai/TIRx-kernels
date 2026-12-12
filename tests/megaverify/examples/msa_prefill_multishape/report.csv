@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,union_g16,mk,clean,,1.11,,,,,
 check,reverse_g16_t4,mk,clean,,1.61,,,,,
 check,reverse_paged_g4,mk,clean,,4.9,,,,,

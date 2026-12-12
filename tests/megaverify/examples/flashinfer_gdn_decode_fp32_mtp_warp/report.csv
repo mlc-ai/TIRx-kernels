@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,t2_update,mk,clean,,52.96,,,,,
 check,t2_scatter_padded,mk,clean,,65.31,,,,,
 check,t4_negative_split,mk,clean,,88.24,,,,,

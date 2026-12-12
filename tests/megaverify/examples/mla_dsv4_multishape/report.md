@@ -1,6 +1,6 @@
 # Report: DeepSeek-V4 sparse MLA (multishape) port
 
-The checks for [plan.md](plan.md), run on 2026-11-20 with the toolchain pinned in `toolchain.toml` (tvm-tirx 0.1.0, TIRx-kernels 5a2ea35c, TIRx-harness bf7b0e0c). Evidence: `.scratch/example-results/mla_dsv4_multishape/` from `python -m mvtools.example {check --unpinned, faults, cost, gpu} mla_dsv4_multishape`; the rows are in [report.csv](report.csv). Both device programs the entry dispatches to are ported: the split-K program (one launch, or the main launch and its split tail as an ordered sequence) and the H128 BF16 prefill dual-issuer kernel.
+The checks for [plan.md](plan.md), run on 2026-11-20 with the toolchain (tvm-tirx 0.1.0, TIRx-kernels 5a2ea35c, TIRx-harness bf7b0e0c). Evidence: `.scratch/example-results/mla_dsv4_multishape/` from `python -m mvtools.example {check --unpinned, faults, cost, gpu} mla_dsv4_multishape`; the rows are in [report.csv](report.csv). Both device programs the entry dispatches to are ported: the split-K program (one launch, or the main launch and its split tail as an ordered sequence) and the H128 BF16 prefill dual-issuer kernel.
 
 ## Differences from the original
 

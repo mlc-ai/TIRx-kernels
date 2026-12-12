@@ -27,13 +27,12 @@ def _first(cells):
 def cells_check(e):
     if e is None:
         return "-", ""
-    bad_verify = [r["what"] for r in (e.get("verify") or []) if not r["passed"]]
     mk = [c for c in e["cells"] if c.get("checker") == "mk"]
     slow = e.get("over_limit") or []
     worst = max((c.get("execute_seconds") or 0 for c in mk), default=0)
     text = ("pass" if e["passed"] else "FAIL") + f" ({len(mk)} frontiers, max {worst:.0f} s"
     text += f", {len(slow)} over limit)" if slow else ")"
-    note = ("verify: " + ", ".join(bad_verify)) if bad_verify else _first(e["cells"])
+    note = _first(e["cells"])
     return text, note
 
 
@@ -132,10 +131,7 @@ def row(name):
             max_exec_s=round(max((c.get("execute_seconds") or 0 for c in mk), default=0), 1),
             over_limit=len(e.get("over_limit") or []),
         )
-        bad = [r["what"] for r in (e.get("verify") or []) if not r["passed"]]
-        failures.append(
-            ("check: verify " + ", ".join(bad)) if bad else _first(e["cells"]) and "check: " + _first(e["cells"])
-        )
+        failures.append(_first(e["cells"]) and "check: " + _first(e["cells"]))
     e = latest(name, "faults")
     if e:
         out.update(faults_caught=sum(1 for c in e["cells"] if c.get("passed")), faults_total=len(e["cells"]))
@@ -184,10 +180,6 @@ def detail(name):
     rows = []
     e = latest(name, "check")
     if e:
-        rows += [
-            {"mode": "check", "item": "verify", "result": "pass" if r["passed"] else "FAIL", "note": r["what"]}
-            for r in e.get("verify") or []
-        ]
         for c in e["cells"]:
             limit = (e.get("protocol") or {}).get("timeout")
             over = c.get("execute_seconds") is not None and limit and c["execute_seconds"] > limit

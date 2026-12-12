@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,pairwise_01,mk,clean,,0.35,,,,,
 check,split_ckpt64_static,mk,clean,,1.01,,,,,
 check,pairwise_05,mk,clean,,2.57,,,,,

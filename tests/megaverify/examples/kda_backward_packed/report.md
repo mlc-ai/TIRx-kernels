@@ -1,6 +1,6 @@
 # Report: KDA backward (packed) migration
 
-The checks for [plan.md](plan.md), run on 2026-11-19 with the toolchain pinned in `toolchain.toml` (tvm-tirx 0.1.0,
+The checks for [plan.md](plan.md), run on 2026-11-19 with the toolchain (tvm-tirx 0.1.0,
 tirx-kernels 5a2ea35c, tirx-harness bf7b0e0c): `python -m mvtools.example check|faults|cost|gpu kda_backward_packed`
 (evidence in `.scratch/example-results/kda_backward_packed/`, summary in `report.csv`). The checks ran unpinned
 (`--unpinned`, 16 workers, one frontier at a time) on a shared machine at load 150-300, so the times are upper

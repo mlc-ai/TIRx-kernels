@@ -1,9 +1,7 @@
 # Report: cuDNN SM100 blk64 split-attention forward combine migration
 
-The checks for [plan.md](plan.md), run on 2026-11-17 with the toolchain pinned in `toolchain.toml` (tvm-tirx
-0.1.0, tirx-kernels 5a2ea35c, tirx-harness bf7b0e0c). Evidence: `python -m mvtools.accept
-cudnn_sm100_bsa_forward_combine_blk64 --stages verify checkers faults --timeout 1200 --workers 16 --jobs 4` and
-`--stages cost --timeout 1800 --workers 16` (`.scratch/migration-results/cudnn_sm100_bsa_forward_combine_blk64/`).
+The checks for [plan.md](plan.md), run on 2026-11-17 with the toolchain (tvm-tirx
+0.1.0, tirx-kernels 5a2ea35c, tirx-harness bf7b0e0c). Evidence: [report.csv](report.csv).
 
 ## Verify
 

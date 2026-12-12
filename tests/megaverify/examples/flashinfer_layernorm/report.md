@@ -1,13 +1,6 @@
 # FlashInfer LayerNorm validation report
 
-Accepted offline on 2026-11-15 with the toolchain pinned in `toolchain.toml` and target `sm_100a`. Evidence under
-`.scratch/migration-results/flashinfer_layernorm/` was produced by:
-
-```text
-MK_ARCH=sm_100a python -m mvtools.accept flashinfer_layernorm --stages verify --timeout 1800 --workers 8 --jobs 12
-MK_ARCH=sm_100a python -m mvtools.accept flashinfer_layernorm --stages checkers faults --timeout 1800 --workers 8 --jobs 12
-MK_ARCH=sm_100a python -m mvtools.accept flashinfer_layernorm --stages cost --timeout 1800 --workers 16
-```
+Accepted offline on 2026-11-15 with the toolchain and target `sm_100a`. Evidence: [report.csv](report.csv).
 
 ## Accepted scope and verify
 

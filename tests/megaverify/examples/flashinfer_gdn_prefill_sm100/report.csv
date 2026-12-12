@@ -1,5 +1,4 @@
 mode,item,checker,result,expected,seconds,ratio,noise,ours_us,original_us,note
-check,verify,,pass,,,,,,,original.py SHA-256
 check,rank4_ratio4_tail,mk,clean,,2.4,,,,,
 check,rank4_two_cta_persistent,mk,clean,,2.3,,,,,
 check,rank3_tail65,mk,clean,,4.63,,,,,

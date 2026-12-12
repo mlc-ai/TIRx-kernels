@@ -1,6 +1,6 @@
 # Report: VSA multishape forward migration
 
-The checks for [plan.md](plan.md), run on 2026-11-19 with the toolchain pinned in `toolchain.toml` (tvm-tirx 0.1.0,
+The checks for [plan.md](plan.md), run on 2026-11-19 with the toolchain (tvm-tirx 0.1.0,
 TIRx-kernels 5a2ea35c, TIRx-harness bf7b0e0c). Evidence: `python -m mvtools.example {check --unpinned, faults,
 cost, gpu} vsa_multishape` (`.scratch/example-results/vsa_multishape/`), summarized in [report.csv](report.csv).
 

@@ -204,7 +204,7 @@ def _compile_here(name, labels, arch, num_sms, toolkit, variant, log):
         "TIRX_PREPARE_NUM_SMS": str(num_sms),
         "CUDA_HOME": str(toolkit),
         "PATH": f"{toolkit}/bin" + os.pathsep + os.environ.get("PATH", ""),
-        # The pinned tirx_kernels the snapshot ships, then this checkout: the sources the server would use.
+        # This checkout's tirx_kernels, then the examples: the sources the server would use.
         "PYTHONPATH": os.pathsep.join([str(remote.ensure_source()), str(ROOT), os.environ.get("PYTHONPATH", "")]),
     }
     started = time.time()

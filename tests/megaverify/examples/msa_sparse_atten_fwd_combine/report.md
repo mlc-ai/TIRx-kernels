@@ -1,9 +1,7 @@
 # Report: MSA sparse-attention forward combine migration
 
-The checks for [plan.md](plan.md), run on 2026-11-17 with the toolchain pinned in `toolchain.toml` (tvm-tirx
-0.1.0, tirx-kernels 5a2ea35c, tirx-harness bf7b0e0c). Evidence: `python -m mvtools.accept
-msa_sparse_atten_fwd_combine --stages verify checkers faults --timeout 2400 --workers 8 --jobs 4` and `--stages cost
---timeout 3000 --workers 16` (`.scratch/migration-results/msa_sparse_atten_fwd_combine/`).
+The checks for [plan.md](plan.md), run on 2026-11-17 with the toolchain (tvm-tirx
+0.1.0, tirx-kernels 5a2ea35c, tirx-harness bf7b0e0c). Evidence: [report.csv](report.csv).
 
 ## Verify
 
