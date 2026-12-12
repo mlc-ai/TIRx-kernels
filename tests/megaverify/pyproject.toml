@@ -1,0 +1,15 @@
+# Tool settings only: the examples are part of TIRx-kernels and are not a package.
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+
+# TIRx-harness's rule set, on the package (mvtools).
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["examples", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "RUF"]
+# RUF001: the docs write typographic signs (×, −) on purpose.
+ignore = ["RUF001", "UP028", "UP030", "UP031", "RUF043", "RUF059"]
