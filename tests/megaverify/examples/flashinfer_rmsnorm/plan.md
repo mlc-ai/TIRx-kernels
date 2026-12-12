@@ -6,10 +6,10 @@
 
 ```toml
 [provenance]
-repository = "https://github.com/apache/tirx-kernels"
-commit = "5a2ea35c9db896c1b532da7ed7b1d323b8e2bc51"
+repository = "https://github.com/mlc-ai/TIRx-kernels"
+commit = "14c672dbbf038dcaee001e1777ae888cf7b78277"
 source = "tirx_kernels/ported/flashinfer/norm/rmsnorm.py"
-sha256 = "d66e3f9d57cc57fc982e1f5db0b918a04f1388722175f30b1a489dd03b91b42e"
+sha256 = "79e3060ef03b6b63746dfed914f258c28373162cff2e63c88fe17a7d4d85f39d"
 ```
 
 The accepted source under `examples/flashinfer_rmsnorm` predates the pinned frontend API. Comparing it with the

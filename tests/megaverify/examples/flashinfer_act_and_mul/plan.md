@@ -6,10 +6,10 @@
 
 ```toml
 [provenance]
-repository = "https://github.com/apache/tirx-kernels"
-commit = "5a2ea35c9db896c1b532da7ed7b1d323b8e2bc51"
+repository = "https://github.com/mlc-ai/TIRx-kernels"
+commit = "14c672dbbf038dcaee001e1777ae888cf7b78277"
 source = "tirx_kernels/ported/flashinfer/activation/act_and_mul.py"
-sha256 = "99dd9fbc62d260db5f076f709aafba7f7d53ff1977b9cbdbebefaca0be68a0ee"
+sha256 = "4156d8459af694148638c4e8fd5cd457162da5df018962ff2abe9e207bd54aa6"
 ```
 
 The kernel applies SiLU, GELU, or tanh-GELU to the first half of each token row, multiplies by the second

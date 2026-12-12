@@ -6,10 +6,10 @@
 
 ```toml
 [provenance]
-repository = "https://github.com/apache/tirx-kernels"
-commit = "5a2ea35c9db896c1b532da7ed7b1d323b8e2bc51"
+repository = "https://github.com/mlc-ai/TIRx-kernels"
+commit = "14c672dbbf038dcaee001e1777ae888cf7b78277"
 source = "tirx_kernels/ported/flashattention/flash_attention4.py"
-sha256 = "6aae946f66fc09e6f1710b5e3777e0705bd192bf77b757c7229dc1689fc3e5bc"
+sha256 = "0b12557696fe4eaa145764996ea482b66b4dd02602d3f0de795183408284c4a1"
 ```
 
 The legacy port (since removed) ports an older release of the same kernel with the old marker API and rewritten

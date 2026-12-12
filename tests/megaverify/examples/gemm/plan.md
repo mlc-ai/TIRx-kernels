@@ -7,10 +7,10 @@ This migration starts from the standalone `tirx-kernels` source below.
 
 ```toml
 [provenance]
-repository = "https://github.com/apache/tirx-kernels"
-commit = "5a2ea35c9db896c1b532da7ed7b1d323b8e2bc51"
+repository = "https://github.com/mlc-ai/TIRx-kernels"
+commit = "14c672dbbf038dcaee001e1777ae888cf7b78277"
 source = "tirx_kernels/gemm/fp16_bf16_gemm.py"
-sha256 = "09817ba518aae8294684dfaa3b0cbfe42c3b18e639fdb85a1d3f8ac5da0c9c14"
+sha256 = "19f1b88f92e4bd3d5f7c968f9ab03e1b5efa32de5bfd2b33931e8448760d4c8e"
 ```
 
 The accepted decomposition in `examples/gemm/plan.md` remains the reference.
