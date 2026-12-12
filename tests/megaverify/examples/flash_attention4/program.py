@@ -96,6 +96,9 @@ MAX3_F32 = "max.f32"
 
 ID_QK = 136314896
 ID_PV = 136380432
+# 16-bit element types: the kind::f16 instruction descriptor's A and B formats
+# (bits 7-9 and 10-12: 0 = F16, 1 = BF16) and the packed f32x2 conversion.
+DTYPES = {"float16": (0, "f16x2"), "bfloat16": ((1 << 7) | (1 << 10), "bf16x2")}
 
 
 def ceildiv(a, b):
@@ -114,11 +117,13 @@ def make_kernel(
     smem_pipe_depth_kv=SMEM_PIPE_DEPTH_KV,
     *,
     backend_config=None,
+    dtype="float16",
 ):
     """Trace the kernel for one specialization. Every ``txl.meta_var`` of the
     original is a plain Python constant here — the host language is the macro
     system (design doc §1)."""
     TMEM_DEPTH = tmem_pipe_depth
+    AB_FORMAT, CVT_PAIR = DTYPES[dtype]
     IS_THOR = resolve_backend_config(backend_config)["cuda"]["arch"] == "sm_110a"
     USE_2CTA = IS_THOR and not is_causal
     cta_group = 2 if USE_2CTA else 1
@@ -176,8 +181,8 @@ def make_kernel(
     )
     mma_f16 = "tcgen05.mma.cta_group::2.kind::f16" if USE_2CTA else MMA_F16
     mma_keep_lanes = (txl.uint32(0),) * (8 if USE_2CTA else 4)
-    id_qk = 270532624 if USE_2CTA else ID_QK
-    id_pv = 270598160 if USE_2CTA else ID_PV
+    id_qk = (270532624 if USE_2CTA else ID_QK) | AB_FORMAT
+    id_pv = (270598160 if USE_2CTA else ID_PV) | AB_FORMAT
     tmem_alloc = (
         "tcgen05.alloc.cta_group::2.sync.aligned.shared::cta.b32" if USE_2CTA else TMEM_ALLOC
     )
@@ -248,7 +253,7 @@ def make_kernel(
         # align=1024.
         q_smem = smem.alloc(
             (SMEM_PIPE_DEPTH_Q, BLK_M * cta_group, HEAD_DIM // cta_group),
-            "float16",
+            dtype,
             swizzle=txl.SwizzleMode.SWIZZLE_128B_ATOM,
         )
         # K and V share one ring: the loader alternates load_k / load_v into
@@ -258,18 +263,18 @@ def make_kernel(
         kv_base = SMEM_PIPE_DEPTH_Q * BLK_M * HEAD_DIM * F16_BYTES
         k_smem = smem.alloc(
             (KV_DEPTH, BLK_N, HEAD_DIM // cta_group),
-            "float16",
+            dtype,
             swizzle=txl.SwizzleMode.SWIZZLE_128B_ATOM,
         )
         smem.pool.move_base_to(kv_base)
         v_smem = smem.alloc(
             (KV_DEPTH, BLK_N, HEAD_DIM // cta_group),
-            "float16",
+            dtype,
             swizzle=txl.SwizzleMode.SWIZZLE_128B_ATOM,
         )
         smem.pool.move_base_to(kv_base + KV_DEPTH * KV_ROWS * HEAD_DIM * F16_BYTES)
         o_smem = smem.alloc(
-            (TMEM_DEPTH, BLK_M, HEAD_DIM), "float16", swizzle=txl.SwizzleMode.SWIZZLE_128B_ATOM
+            (TMEM_DEPTH, BLK_M, HEAD_DIM), dtype, swizzle=txl.SwizzleMode.SWIZZLE_128B_ATOM
         )
 
         # 16-byte units between two ring stages of a swizzled tile: a stage is a
@@ -796,7 +801,9 @@ def make_kernel(
 
             Every consumer uses packed uint32 words, so keep that register view
             directly."""
-            txl.ptx.cvt.rn.f16x2.f32(dst_u32[offset // 2], src[offset + 1], src[offset])
+            getattr(txl.ptx.cvt.rn, CVT_PAIR).f32(
+                dst_u32[offset // 2], src[offset + 1], src[offset]
+            )
 
         def fma_f32x2(values, idx, multiplier, addend_value):
             """A packed f32x2 operand is one 64-bit value."""
@@ -1763,7 +1770,7 @@ def _encode(tensor, dims, strides, box):
     assert len(strides) == rank - 1 and len(box) == rank
     tvm_ffi.get_global_func("runtime.cuTensorMapEncodeTiled")(
         desc.ptr,
-        "float16",
+        str(tensor.dtype).removeprefix("torch."),
         rank,
         ctypes.c_void_p(int(tensor.data_ptr())),
         *dims,
@@ -1873,6 +1880,7 @@ def get_flash_attention4_kernel(
     is_causal=False,
     *,
     backend_config=None,
+    dtype="float16",
 ):
     backend_config = resolve_backend_config(
         backend_config,
@@ -1912,15 +1920,19 @@ def get_flash_attention4_kernel(
         tmem_pipe_depth=3 if deep_o else TMEM_PIPE_DEPTH,
         smem_pipe_depth_kv=2 if deep_o else SMEM_PIPE_DEPTH_KV,
         backend_config=backend_config,
+        dtype=dtype,
     ).func
 
 
-def prepare_data(batch_size, seq_len_q, seq_len_kv, num_qo_heads, num_kv_heads, head_dim):
+def prepare_data(
+    batch_size, seq_len_q, seq_len_kv, num_qo_heads, num_kv_heads, head_dim, dtype="float16"
+):
     torch.manual_seed(0)
-    q = torch.randn((batch_size, seq_len_q, num_qo_heads, head_dim), dtype=torch.float16)
-    k = torch.randn((batch_size, seq_len_kv, num_kv_heads, head_dim), dtype=torch.float16)
-    v = torch.randn((batch_size, seq_len_kv, num_kv_heads, head_dim), dtype=torch.float16)
-    out = torch.zeros((batch_size, seq_len_q, num_qo_heads, head_dim), dtype=torch.float16)
+    ty = getattr(torch, dtype)
+    q = torch.randn((batch_size, seq_len_q, num_qo_heads, head_dim), dtype=ty)
+    k = torch.randn((batch_size, seq_len_kv, num_kv_heads, head_dim), dtype=ty)
+    v = torch.randn((batch_size, seq_len_kv, num_kv_heads, head_dim), dtype=ty)
+    out = torch.zeros((batch_size, seq_len_q, num_qo_heads, head_dim), dtype=ty)
     return q, k, v, out
 
 
@@ -1953,6 +1965,17 @@ CONFIGS = [
     for sl in [1024, 2048, 4096, 8192]
     for kv in [4, 8, 16, 32]
     for causal in [False, True]
+] + [
+    {
+        "batch_size": 1,
+        "seq_len": 1024,
+        "num_qo_heads": 32,
+        "num_kv_heads": 8,
+        "head_dim": 128,
+        "is_causal": True,
+        "dtype": "bfloat16",
+        "label": "s1024_h32kv8_causal_bf16",
+    }
 ]
 
 
@@ -1965,6 +1988,7 @@ def get_kernel(
     is_causal=False,
     *,
     backend_config=None,
+    dtype="float16",
     **kwargs,
 ):
     return get_flash_attention4_kernel(
@@ -1976,6 +2000,7 @@ def get_kernel(
         head_dim,
         is_causal=is_causal,
         backend_config=backend_config,
+        dtype=dtype,
     )
 
 
@@ -2040,15 +2065,18 @@ def run_test(
     is_causal=False,
     *,
     backend_config=None,
+    dtype="float16",
     **kwargs,
 ):
     """Compile, run, and verify FlashAttention-4."""
     from tirx_kernels.runner import compile_kernel
 
-    q, k, v, _ = prepare_data(batch_size, seq_len, seq_len, num_qo_heads, num_kv_heads, head_dim)
+    q, k, v, _ = prepare_data(
+        batch_size, seq_len, seq_len, num_qo_heads, num_kv_heads, head_dim, dtype
+    )
     q_dev, k_dev, v_dev = q.cuda(), k.cuda(), v.cuda()
     out = torch.empty(
-        (batch_size, seq_len, num_qo_heads, head_dim), dtype=torch.float16, device="cuda"
+        (batch_size, seq_len, num_qo_heads, head_dim), dtype=getattr(torch, dtype), device="cuda"
     )
     executable = compile_kernel(
         get_flash_attention4_kernel(
@@ -2060,6 +2088,7 @@ def run_test(
             head_dim,
             is_causal=is_causal,
             backend_config=backend_config,
+            dtype=dtype,
         ),
         backend_config=backend_config,
     )
@@ -2113,6 +2142,7 @@ def run_gpu(
     num_kv_heads = config.pop("num_kv_heads")
     head_dim = config.pop("head_dim")
     is_causal = config.pop("is_causal")
+    dtype = config.pop("dtype", "float16")
     config.update(kwargs)
     kwargs = config
     executable = prepared["executable"]
@@ -2120,12 +2150,14 @@ def run_gpu(
     ex = executable
 
     # Allocate inputs once, outside the timed region (Triton-standard pure launch).
-    Q, K, V, _ = prepare_data(batch_size, seq_len, seq_len, num_qo_heads, num_kv_heads, head_dim)
+    Q, K, V, _ = prepare_data(
+        batch_size, seq_len, seq_len, num_qo_heads, num_kv_heads, head_dim, dtype
+    )
     Q_cuda = Q.cuda()
     K_cuda = K.cuda()
     V_cuda = V.cuda()
     O_tir = torch.empty(
-        (batch_size, seq_len, num_qo_heads, head_dim), dtype=torch.float16, device="cuda"
+        (batch_size, seq_len, num_qo_heads, head_dim), dtype=getattr(torch, dtype), device="cuda"
     )
     launch = _build_launch(
         ex,

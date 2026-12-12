@@ -306,7 +306,7 @@ class FlashAttention4(Example):
         import torch
 
         data = original.prepare_data(c["batch_size"], c["seq_len"], c["seq_len"], c["num_qo_heads"],
-                                     c["num_kv_heads"], c["head_dim"])
+                                     c["num_kv_heads"], c["head_dim"], c.get("dtype", "float16"))
         if c["label"] in _FRONTIER_LABELS:
             for tensor, values in zip(data[:3], _qkv(c)):
                 tensor.copy_(torch.from_numpy(values))
