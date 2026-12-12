@@ -12,7 +12,7 @@ With Python 3.12 or 3.13 and a Rust toolchain (`cargo`):
 ```bash
 git clone https://github.com/mlc-ai/TIRx-kernels.git
 cd TIRx-kernels
-python -m pip install "tirx-harness @ git+https://github.com/Irfnfnkemed/TIRx-harness.git@4a2b59337548980569cd1ff05186b4fcf7573f31"
+python -m pip install "tirx-harness @ git+https://github.com/Irfnfnkemed/TIRx-harness.git@e73ebea3a007423de57395cd17a766bbfe55ca8c"
 python -m pip install -e .    # this checkout replaces the tirx-kernels release TIRx Harness installed
 cd tests/megaverify
 ```

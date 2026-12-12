@@ -1,6 +1,6 @@
 # MegaVerify examples
 
-These are the example kernels of [MegaVerify](https://github.com/Irfnfnkemed/TIRx-harness/blob/feat/megacheck/docs/components/tools.md#megaverify), the correctness checker for GPU kernels in TIRx
+These are the example kernels of [MegaVerify](https://github.com/Irfnfnkemed/TIRx-harness/blob/e73ebea3a007423de57395cd17a766bbfe55ca8c/docs/components/tools.md#megaverify), the correctness checker for GPU kernels in TIRx
 Harness (`tirx_harness.megaverify`): 95 kernels written in TIRx and decomposed into tasks and links, each with its
 original code, its check configurations, its fault controls and its GPU comparison.
 
@@ -8,8 +8,8 @@ MegaVerify checks the synchronization of GPU kernels, including megakernels whos
 global memory. It either reports a data race, a deadlock or a missing wait or fence, or guarantees there is none
 on the checked input, under two assumptions that megakernels meet. How to check a kernel, the API and the checker's
 design are in TIRx Harness:
-[documentation](https://github.com/Irfnfnkemed/TIRx-harness/blob/feat/megacheck/docs/components/tools.md#megaverify) and
-[design](https://github.com/Irfnfnkemed/TIRx-harness/blob/feat/megacheck/tools/docs/megaverify).
+[documentation](https://github.com/Irfnfnkemed/TIRx-harness/blob/e73ebea3a007423de57395cd17a766bbfe55ca8c/docs/components/tools.md#megaverify) and
+[design](https://github.com/Irfnfnkemed/TIRx-harness/blob/e73ebea3a007423de57395cd17a766bbfe55ca8c/tools/docs/megaverify).
 
 ## Results
 

@@ -3,8 +3,8 @@
 A port takes one tirx-kernels kernel, the original, and writes `program.py`: the same kernel with its
 synchronization declared as tasks, links, takes and gives, so that MegaVerify can prove it free of races. This document
 fixes the order of work, what each step must produce, and the rules learned on the ports so far. How to choose
-the tasks is in [decomposition.md](https://github.com/Irfnfnkemed/TIRx-harness/blob/feat/megacheck/tools/docs/megaverify/decomposition.md); what MegaVerify proves is in [checker-design.md](https://github.com/Irfnfnkemed/TIRx-harness/blob/feat/megacheck/tools/docs/megaverify/checker-design.md);
-the link contracts are in [impl-contracts.md](https://github.com/Irfnfnkemed/TIRx-harness/blob/feat/megacheck/tools/docs/megaverify/impl-contracts.md).
+the tasks is in [decomposition.md](https://github.com/Irfnfnkemed/TIRx-harness/blob/e73ebea3a007423de57395cd17a766bbfe55ca8c/tools/docs/megaverify/decomposition.md); what MegaVerify proves is in [checker-design.md](https://github.com/Irfnfnkemed/TIRx-harness/blob/e73ebea3a007423de57395cd17a766bbfe55ca8c/tools/docs/megaverify/checker-design.md);
+the link contracts are in [impl-contracts.md](https://github.com/Irfnfnkemed/TIRx-harness/blob/e73ebea3a007423de57395cd17a766bbfe55ca8c/tools/docs/megaverify/impl-contracts.md).
 
 ## 1. Principles
 
@@ -59,7 +59,7 @@ sha256 = "<sha256 of the source file>"
 
 `plan.md` holds the provenance, the decomposition (tasks, items, links, what each task takes and gives), every
 difference from the original with its reason, and the known gaps. Apply the checks of
-[decomposition.md](https://github.com/Irfnfnkemed/TIRx-harness/blob/feat/megacheck/tools/docs/megaverify/decomposition.md) §1.3 before writing code.
+[decomposition.md](https://github.com/Irfnfnkemed/TIRx-harness/blob/e73ebea3a007423de57395cd17a766bbfe55ca8c/tools/docs/megaverify/decomposition.md) §1.3 before writing code.
 
 ### 3.3 Program
 
