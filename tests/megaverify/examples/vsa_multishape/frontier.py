@@ -116,7 +116,7 @@ def _data(config):
 
 def _tensor_map(base, seq_len, heads, rows, bands):
     """``original._encode_map``: rank 3 over bf16[S, H, 128] (64-column band, token, head * 2 + band)."""
-    from tirx_harness.numsim.cases import TensorMap  # checker inputs only: the GPU server has no tirx_harness
+    from tirx_harness.numsim.cases import TensorMap  # checker inputs only
 
     return TensorMap(base=base, dtype="bfloat16", global_shape=(64, seq_len, heads * 2),
                      global_strides=(heads * 128 * 2, 128), box_shape=(64, rows, bands), element_strides=(1, 1, 1),
@@ -206,7 +206,7 @@ _LARGE_CASES = _FIFO_CASES
 # recorded as a large frontier), blk128 s16384 top-k 64 (1024 tasks of 64 blocks, the heaviest blk128 row of 16384
 # keys).
 _PRESSURE_CASES = tuple(_bench(label) for label in ("bsr_blk64_s4096_topk48", "pooled_blk128_s16384_topk64"))
-# Every built configuration is a benchmark row (compared byte for byte before timing): nothing is left for gpu_only.
+# Every built configuration is a benchmark row: nothing is left for gpu_only.
 _GPU_ONLY = covering(tuple(c for c in original.CONFIGS if _builds(c)), pairs=("block_size", "head_shared_mask"),
                      covered=_SMALL_CASES + _LARGE_CASES + _PRESSURE_CASES + _BENCH_CASES, view=_config)
 # The benchmark rows along their axes on 148 SMs: blk64 sequence length at top-k 8 and top-k at s2048, blk128

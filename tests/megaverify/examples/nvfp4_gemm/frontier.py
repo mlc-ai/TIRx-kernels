@@ -103,7 +103,7 @@ _PRESSURE = tuple({**c, "expected_verdicts": _upstream(c)} for c in _PRESSURE)
 _BENCH = tuple(case(c["label"], c["M"], c["N"], c["K"]) for c in original.CONFIGS)
 
 # The original's shapes that, with the frontiers, pressure and benchmark rows, take every value of M, N, K: 1024^3 and
-# 2048^3 (example.covering; the benchmark rows are every shape, so the GPU compares each before timing).
+# 2048^3 (example.covering; the benchmark rows are every shape, so the GPU runs each).
 _GPU_ONLY = covering(tuple(original.CONFIGS), covered=_SMALL + _LARGE + _PRESSURE)
 
 

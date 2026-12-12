@@ -15,8 +15,7 @@ from . import original, program
 
 def case(label, tokens, num_ctas, seed=0, routing=None):
     """The original's own case keys (``prepare_data`` and ``get_kernel`` read them), and the CTA count.
-    ``routing="hot"``: the logits send every token to local experts 0 and 1. The checker and the GPU run the same
-    logits (``_logits``)."""
+    ``routing="hot"``: the logits (``_logits``) send every token to local experts 0 and 1."""
     result = {"label": label, "seq_len": tokens, "seed": seed, "num_ctas": num_ctas}
     if routing is not None:
         result["routing"] = routing
@@ -199,7 +198,7 @@ class MoeFp8(Example):
     )
 
     def checker_inputs(self, config):
-        """The frontier's routing logits (``_logits``, the GPU runs the same) and the original's zero bias; the
+        """The frontier's routing logits (``_logits``) and the original's zero bias; the
         operand values do not steer the kernel."""
         from tirx_harness.numsim.cases import TensorMap
 

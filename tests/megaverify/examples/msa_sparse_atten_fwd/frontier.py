@@ -26,11 +26,10 @@ _NP = {"bfloat16": ml_dtypes.bfloat16, "float16": np.float16, "float32": np.floa
 
 
 def case(label, *, sms=148, seed=0, extra_ctas=0, empty_items=0, items=None, **overrides):
-    """``sms``: the SM count the schedule is sized for (fewer SMs: longer items, more Q groups a CTA; also the GPU
-    inputs'). ``extra_ctas``: grid CTAs past the work list. ``empty_items``: work records of no queries appended to
-    the work list (the schedule never emits one; the kernel's roles skip their work for it). ``items``: the work
-    records kept (by index; None: all), then one CTA past the work list. The last three shape the checker inputs
-    only (a frontier's GPU run takes its checker inputs)."""
+    """``sms``: the SM count the schedule is sized for (fewer SMs: longer items, more Q groups a CTA).
+    ``extra_ctas``: grid CTAs past the work list. ``empty_items``: work records of no queries appended to the work
+    list (the schedule never emits one; the kernel's roles skip their work for it). ``items``: the work records kept
+    (by index; None: all), then one CTA past the work list. The last three shape the checker inputs only."""
     config = original._case(label=label, **{"batch": 1, "head_kv": 1, **overrides})
     return {**config, "sms": sms, "seed": seed, "extra_ctas": extra_ctas, "empty_items": empty_items, "items": items}
 

@@ -66,7 +66,7 @@ _T1, _T97, _SHARED, _SM148, _WRAP = (c["label"] for c in _CHECKER_CASES)
 
 def _topk_idx(c, rows):
     """A frontier's routing of ``rows`` tokens (flat, row-major): (t * topk + k) % experts with ``spread``, else
-    experts 0..topk-1 (the checker and the GPU run it)."""
+    experts 0..topk-1."""
     if c.get("spread"):
         return np.arange(rows * c["topk"], dtype=np.int64) % c["experts"]
     return np.tile(np.arange(c["topk"], dtype=np.int64), rows)

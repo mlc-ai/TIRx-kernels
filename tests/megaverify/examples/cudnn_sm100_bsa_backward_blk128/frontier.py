@@ -148,7 +148,7 @@ def _bf16(rng, n):
 
 def _tensor_map(base, c, seqlen, box_features):
     """``data._build_tensor_maps``' rank-4 map: (head_dim, seq, heads, batch) in the layout's strides."""
-    from tirx_harness.numsim.cases import TensorMap  # checker inputs only: the GPU server has no tirx_harness
+    from tirx_harness.numsim.cases import TensorMap  # checker inputs only
 
     b, h, d = c["batch"], c["num_heads"], c["head_dim"]
     if c["tensor_layout"] == "bshd":

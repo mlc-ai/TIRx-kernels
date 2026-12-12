@@ -150,7 +150,7 @@ class FlashinferMambaSsuStpHorizontal(Example):
     faults = _FAULTS
 
     def checker_inputs(self, config):
-        from tirx_harness.numsim.cases import TensorMap  # checker inputs only: the GPU server has no tirx_harness
+        from tirx_harness.numsim.cases import TensorMap  # checker inputs only
 
         c = _config(config)
         spec = original._specialization(c)

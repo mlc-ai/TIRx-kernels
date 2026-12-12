@@ -149,7 +149,7 @@ def _aligned_zeros(shape, dtype, alignment=128):
 
 
 def _tensor_map(base, dims, strides, box, dtype, tma_dtype=None):
-    from tirx_harness.numsim.cases import TensorMap  # checker inputs only: the GPU server has no tirx_harness
+    from tirx_harness.numsim.cases import TensorMap  # checker inputs only
     return TensorMap(
         base=base,
         global_shape=dims,

@@ -79,7 +79,7 @@ _COST_CASES = (
              "size": k} for k in (256, 640, 1280))
 )
 _GPU_BENCH_CASES = tuple({**c, "enable_pdl": True} for c in original.CONFIGS)
-# Every configuration is a benchmark row (compared byte for byte before timing): nothing is left for gpu_only.
+# Every configuration is a benchmark row: nothing is left for gpu_only.
 _GPU_ONLY = covering(original.CONFIGS, pairs=("s_kv", "topk"),
                      covered=_SMALL_CASES + _LARGE_CASES + _PRESSURE_CASES + _GPU_BENCH_CASES,
                      view=lambda c: {k: v for k, v in c.items() if k not in _META and k != "enable_pdl"})

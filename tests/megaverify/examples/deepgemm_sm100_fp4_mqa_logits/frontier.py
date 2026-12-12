@@ -32,7 +32,7 @@ def case(label, *, seq_len=2, seq_len_kv=256, num_heads=64, head_dim=128, num_sm
 
 
 def _rows(config):
-    """Each query's key range ``[start, end)``, the checker's and the GPU's: ``full`` every key; ``empty_even`` no
+    """Each query's key range ``[start, end)``, the checker's: ``full`` every key; ``empty_even`` no
     key in the even query blocks; ``causal`` the original's schedule without context parallelism
     (``_generate_ks_ke``)."""
     seq_len, seq_len_kv = config["seq_len"], config["seq_len_kv"]

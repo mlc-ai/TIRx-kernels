@@ -144,7 +144,7 @@ def _bf16(rng, n):
 
 
 def _tensor_map(base, dtype, shape, strides, box):
-    from tirx_harness.numsim.cases import TensorMap  # checker inputs only: the GPU server has no tirx_harness
+    from tirx_harness.numsim.cases import TensorMap  # checker inputs only
 
     return TensorMap(base=base, dtype=dtype, global_shape=shape, global_strides=strides, box_shape=box,
                      element_strides=(1,) * len(shape), swizzle="128B", fill_mode="none").numpy()

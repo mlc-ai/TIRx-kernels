@@ -157,8 +157,7 @@ def _cached(key):
 
 
 def _data(c):
-    """The case's arrays (NumPy, aligned; one set per case, so the checker's allocations are its inputs' arrays); the
-    GPU copies them."""
+    """The case's arrays (NumPy, aligned; one set per case, so the checker's allocations are its inputs' arrays)."""
     return _cached(tuple(sorted((k, v) for k, v in c.items() if k != "expected_verdicts")))
 
 

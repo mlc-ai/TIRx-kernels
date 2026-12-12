@@ -267,7 +267,7 @@ class CudnnSm100DsaSparseAttentionBackward(Example):
             ws[plane:] = -np.abs(ws[plane:])
             return {"ws": ws, "attn_sink": rng.standard_normal(h, dtype=np.float32),
                     "d_sink": np.zeros(h, np.float32), "seqlen_q": np.int32(sq), "plane": np.int32(plane)}
-        from tirx_harness.numsim.cases import TensorMap  # the backward's checker inputs only: the GPU has none
+        from tirx_harness.numsim.cases import TensorMap  # the backward's checker inputs only
 
         idxs, count = _topk(rng, c, config["lengths"])
 

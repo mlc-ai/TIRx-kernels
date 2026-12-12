@@ -337,7 +337,7 @@ _UPSTREAM = {
 _SMALL = tuple({**c, "expected_verdicts": _UPSTREAM.get(c["label"], _CLEAN)} for c in _SMALL)
 _LARGE = tuple({**c, "expected_verdicts": _UPSTREAM.get(c["label"], _CLEAN)} for c in _LARGE)
 _PRESSURE = tuple({**c, "expected_verdicts": _UPSTREAM.get(c["label"], _CLEAN)} for c in _PRESSURE)
-# Every configuration is a benchmark row (compared byte for byte before timing): nothing is left for gpu_only.
+# Every configuration is a benchmark row: nothing is left for gpu_only.
 _GPU_ONLY = covering(original.CONFIGS, pairs=("kv_layout", "kv_dtype", "num_qo_heads", "topk"),
                      covered=_SMALL + _LARGE + _PRESSURE + _BENCH, view=_entry)
 

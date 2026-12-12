@@ -81,7 +81,7 @@ _GPU_BENCH = tuple(original.CONFIGS)
 
 
 def _qkv(c):
-    """A frontier's Q, K, V (numpy, N(0, 1) with seed 0; the checker and the GPU run them): their values decide the
+    """A frontier's Q, K, V (numpy, N(0, 1) with seed 0): their values decide the
     correction warpgroup's O rescale."""
     b, s, hq, hkv, d = c["batch_size"], c["seq_len"], c["num_qo_heads"], c["num_kv_heads"], c["head_dim"]
     rng = np.random.default_rng(0)
@@ -90,7 +90,7 @@ def _qkv(c):
     v = rng.standard_normal((b, s, hkv, d)).astype(np.float16)
     return q, k, v
 
-# Every configuration is a benchmark row (compared byte for byte before timing): nothing is left for gpu_only.
+# Every configuration is a benchmark row: nothing is left for gpu_only.
 _GPU_ONLY = covering(original.CONFIGS, pairs=("seq_len", "num_kv_heads", "is_causal"),
                      covered=_SMALL + _LARGE + _PRESSURE + _GPU_BENCH)
 

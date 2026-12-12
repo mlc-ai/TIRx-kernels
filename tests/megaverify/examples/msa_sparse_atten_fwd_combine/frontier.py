@@ -23,8 +23,8 @@ _PARTIAL = {"float32": np.float32, "float16": np.float16, "bfloat16": ml_dtypes.
 
 
 def case(label, seqlens, *, head_kv=1, qhead_per_kv=2, topk=4, **flags):
-    """``seqlens``: the batches' query counts (the checker inputs' own; a frontier's GPU run takes the checker inputs,
-    the other GPU cases use the original's CSR)."""
+    """``seqlens``: the batches' query counts (the checker inputs' own; the GPU cases use the original's
+    CSR)."""
     config = original._case(label=label, batch=len(seqlens), seqlen_q=max(seqlens), head_kv=head_kv,
                             qhead_per_kv=qhead_per_kv, topk=topk, **flags)
     return {**config, "seqlens": tuple(seqlens)}

@@ -97,7 +97,7 @@ _GPU_ONLY = covering(original.CONFIGS, covered=_SMALL_CASES + _LARGE_CASES + _PR
 
 
 def _topk_ids(m):
-    """A frontier's routing: every token to experts 0-9 (the checker and the GPU run it)."""
+    """A frontier's routing: every token to experts 0-9."""
     return np.tile(np.arange(original.TOPK, dtype=np.int32), m)
 
 

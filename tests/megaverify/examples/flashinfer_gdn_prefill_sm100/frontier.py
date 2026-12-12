@@ -285,7 +285,7 @@ class FlashinferGdnPrefillSm100(Example):
 
         def tensor_map(base, dims, strides):
             rank = len(dims)
-            from tirx_harness.numsim.cases import TensorMap  # checker inputs only: the GPU server has no tirx_harness
+            from tirx_harness.numsim.cases import TensorMap  # checker inputs only
             return TensorMap(
                 base=base,
                 dtype="float16",

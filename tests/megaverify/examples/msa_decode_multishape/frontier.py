@@ -101,7 +101,7 @@ def _aligned(shape, dtype):
 
 
 def _frontier_data(config):
-    """A frontier's Q, K, V (bf16 bits) and selections; the checker and the GPU run them. Every token selects every
+    """A frontier's Q, K, V (bf16 bits) and selections. Every token selects every
     block of its request up to 16; `masked` empties some selections."""
     batch, hkv = config["batch_size"], config["num_kv_heads"]
     blocks = config["seqlen_kv"] // 128

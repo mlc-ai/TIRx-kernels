@@ -82,7 +82,7 @@ def _np_dtype(name):
 def chain_inputs(case):
     """The four launches' inputs over one memory, laid out as the original's ``prepare_data`` and TensorMap
     builders lay them out (deterministic NumPy data instead of torch's)."""
-    from tirx_harness.numsim.cases import TensorMap  # checker inputs only: the GPU server has no tirx_harness
+    from tirx_harness.numsim.cases import TensorMap  # checker inputs only
 
     cfg = _config(case)
     spec = original._specialization(cfg)

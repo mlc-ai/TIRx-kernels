@@ -335,7 +335,7 @@ _COST = (
             for n in (65, 97, 129))
 )
 
-# Every configuration is a benchmark row (compared byte for byte before timing): nothing is left for gpu_only.
+# Every configuration is a benchmark row: nothing is left for gpu_only.
 _GPU_ONLY = covering(_bench(), pairs=("num_heads", "kv_dtype", "query_layout"),
                      covered=_SMALL + _H128 + _H128_LARGE + _PRESSURE + _bench(),
                      view=lambda c: {k: c[k] for k in _ENTRY if k != "seed"})

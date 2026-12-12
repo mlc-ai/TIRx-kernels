@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright TIRx authors
 
-"""``gpu``: each GPU case of an example runs the program's ``run_test`` on a local GPU: it compiles the kernel MK
-checked, launches it and compares the result with the reference. One process per example (a hang or a fault ends
-only that example), the examples spread over ``--gpus``."""
+"""``gpu``: each GPU case of an example runs the original's ``run_test`` on the program's kernel (Example.call) on a
+local GPU: it compiles the kernel MK checked, launches it and compares the result with the reference. One process
+per example (a hang or a fault ends only that example), the examples spread over ``--gpus``."""
 
 from __future__ import annotations
 

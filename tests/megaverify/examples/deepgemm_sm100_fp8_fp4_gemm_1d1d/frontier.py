@@ -324,7 +324,7 @@ def _tensor_map(base, shape, strides, box, dtype, swizzle=0):
     if swizzle:
         element_bytes = {"bfloat16": 2, "float32": 4}.get(dtype, 1)
         box = (swizzle // element_bytes, *box[1:])
-    from tirx_harness.numsim.cases import TensorMap  # checker inputs only: the GPU server has no tirx_harness
+    from tirx_harness.numsim.cases import TensorMap  # checker inputs only
     return TensorMap(
         base=base,
         global_shape=shape,

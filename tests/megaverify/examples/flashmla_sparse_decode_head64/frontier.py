@@ -103,7 +103,7 @@ _COST_CASES = tuple(
             extra_s_kv=16384, extra_topk=512, extra_page_block_size=64), "series": "batch", "size": b}
     for b in (16, 32, 64))
 _GPU_BENCH_CASES = tuple(original.CONFIGS)
-# Every configuration is a benchmark row (compared byte for byte before timing): nothing is left for gpu_only.
+# Every configuration is a benchmark row: nothing is left for gpu_only.
 _GPU_ONLY = covering(original.CONFIGS, pairs=("model_type", "b", "extra_topk"),
                      covered=_SMALL_CASES + _LARGE_CASES + _PRESSURE_CASES + _GPU_BENCH_CASES,
                      view=lambda c: {k: v for k, v in c.items() if k not in _META and k not in (

@@ -69,7 +69,7 @@ _GPU_BENCH_CASES = tuple(
     {"label": c["label"], "batch_size": c["batch_size"], "seq_len": c["seq_len"], "num_heads": c["num_heads"],
      "head_dim": c["head_dim"], "is_causal": c["is_causal"]} for c in original.CONFIGS)
 
-# Every configuration is a benchmark row (compared byte for byte before timing): nothing is left for gpu_only.
+# Every configuration is a benchmark row: nothing is left for gpu_only.
 _GPU_ONLY = covering(_GPU_BENCH_CASES, pairs=("batch_size", "seq_len", "is_causal"),
                      covered=_SMALL_CASES + _LARGE_CASES + _PRESSURE_CASES + _GPU_BENCH_CASES,
                      view=lambda c: {k: c[k] for k in ("batch_size", "seq_len", "num_heads", "is_causal")})
@@ -169,7 +169,7 @@ def _maps(values, dq_acc, b, h, s):
     """The core's ten TensorMaps over the checker's arrays (original.build_tensor_maps with NumSim's encoder)."""
     from unittest.mock import patch
 
-    from tirx_harness.numsim.cases import TensorMap  # checker inputs only: the GPU server has no tirx_harness
+    from tirx_harness.numsim.cases import TensorMap  # checker inputs only
 
     def encode(tensor, dtype, rank, global_dims, global_strides, box_dims, swizzle, l2_promotion):
         return TensorMap(base=tensor, dtype=dtype, global_shape=global_dims, global_strides=global_strides,

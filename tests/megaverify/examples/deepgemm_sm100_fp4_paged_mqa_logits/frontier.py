@@ -103,7 +103,7 @@ def _lens(config):
 
 
 def _schedule_meta(config):
-    """The checker's and the GPU's schedule: DeepGEMM's metadata over the atoms; varlen on one CTA, the whole atom
+    """The checker's schedule: DeepGEMM's metadata over the atoms; varlen on one CTA, the whole atom
     stream."""
     spec = original._make_config(**_config(config))
     if spec.varlen:

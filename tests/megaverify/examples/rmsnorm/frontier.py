@@ -3,9 +3,8 @@
 
 """Declarative RMSNorm validation frontier.
 
-Run with ``python -m mvtools.example rmsnorm accept``.  This
-module contains only the migration-specific matrices, builders, and negative
-controls consumed by that runner and by the KCoral GPU adapter.
+This module contains only the migration-specific matrices, builders, and negative
+controls consumed by ``python -m mvtools.example``.
 """
 
 from __future__ import annotations

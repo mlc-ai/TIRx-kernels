@@ -5,7 +5,7 @@
 is here.
 
 An example (``examples/<name>/``) subclasses ``Example`` and binds ``EXAMPLE = <subclass>()``; every tool reads
-that object: ``python -m mvtools.example <command> <name>`` (check, faults, gpu, report, ...).
+that object: ``python -m mvtools.example <command> <name>`` (check, faults, gpu, bench, report, ...).
 
 ``program.py`` is the decomposed kernel; its configurations, inputs and reference are the original's (tirx_kernels).
 
@@ -132,10 +132,10 @@ def without_after_fence(program, anchor, expect, count=1):
 
 def covering(configs, pairs=(), covered=(), view=None):
     """``gpu_only``: the configurations of ``configs`` (in their order) that, with the ``covered`` cases (every case
-    the GPU already compares: the frontiers, pressure and bench cases), take every value of every parameter at least once, and every pair of values of
-    two ``pairs`` parameters that some configuration takes. ``view`` maps a case to its parameters (default: the
-    keys not in META); a parameter a case lacks has the value None. Greedy: add the configuration taking the most
-    values and pairs not yet taken (the first on a tie) until none is left."""
+    the GPU already runs: the frontiers, pressure and bench cases), take every value of every parameter at least
+    once, and every pair of values of two ``pairs`` parameters that some configuration takes. ``view`` maps a case
+    to its parameters (default: the keys not in META); a parameter a case lacks has the value None. Greedy: add the
+    configuration taking the most values and pairs not yet taken (the first on a tie) until none is left."""
     view = view or (lambda case: {key: value for key, value in case.items() if key not in META})
     keys = sorted({key for config in configs for key in view(config)})
     pair_keys = [key for key in keys if key in set(pairs)]

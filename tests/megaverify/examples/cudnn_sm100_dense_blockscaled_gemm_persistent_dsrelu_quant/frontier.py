@@ -233,7 +233,7 @@ class CudnnSm100DenseBlockscaledGemmPersistentDsreluQuant(Example):
             return module.get_kernel(**_config(case))
 
     def checker_inputs(self, case):
-        """Safe nonzero inputs; numerical equality with the original is checked on the GPU."""
+        """Safe nonzero inputs; the values are checked on the GPU (the original's run_test)."""
         m, n, k, batch = (case[x] for x in ("M", "N", "K", "L"))
         ab_bits = original._dtype_bits(case["ab_dtype"])
         groups = original._ceil_div(k, 4 * case["sf_vec_size"])
