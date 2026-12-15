@@ -30,6 +30,16 @@ Contract, for ``b`` requests packed along the token axis:
   position of each query and of each request's first key. A query at position ``p`` sees
   keys at positions ``> p - window``. Positions are consecutive within a request, so the
   kernel reads only the first query position of each request.
+- ``position_bias = (d_rel, extent)`` (fixed at trace time) adds the positions and ``relative
+  [n, h, d_rel]`` and ``table [d_rel, extent]`` (FP16): query ``i`` at position ``p`` adds
+  ``relative[i, head] @ table[:, p - pos]`` to the scaled score of the key at position ``pos`` when
+  ``0 <= p - pos < extent``, and nothing beyond. ``d_rel`` and ``extent`` are multiples of 8.
+- ``log_scale = (alpha, floor)`` (fixed at trace time) adds the positions and multiplies the
+  scaled (and biased) scores of a query at position ``p`` by ``1 + alpha * ln(max((p + 1) /
+  floor, 1))``.
+- ``sink`` (fixed at trace time) adds ``sink [n, h]`` (FP16): each row's softmax gets one more
+  term with that logit and a zero value, so a row that sees no key gets a zero output and
+  ``lse = sink * log2(e)``.
 
 ``n``, ``nk`` and ``b`` are symbolic. The kernel expects ``b >= 1``, row offsets that are
 multiples of 8 elements, and fewer than 2**31 rows and CTAs.
@@ -75,6 +85,15 @@ TUNED = {
 
 _PARAMS = ("q", "qp", "k", "v", "kp", "out", "lse", "causal", "sm_scale")
 _WINDOW_PARAMS = ("qpos", "kpos")
+_BIAS_PARAMS = ("relative", "table")
+_SINK_PARAMS = ("sink",)
+
+
+def _extra_params(window=0, position_bias=None, log_scale=None, sink=False):
+    """Parameter names after ``sm_scale`` for the trace-time options."""
+    names = _WINDOW_PARAMS if window or position_bias or log_scale else ()
+    names += _BIAS_PARAMS if position_bias else ()
+    return names + (_SINK_PARAMS if sink else ())
 
 
 def variants(heads):
@@ -82,7 +101,8 @@ def variants(heads):
 
     Returns ``[(minimum CTA count, config), ...]`` by descending threshold; the last entry
     is unconditional. Geometries outside ``TUNED`` use a configuration measured on them:
-    head dim 128 with GQA groups of 4 or 8 (one cp.async stage), head dim 256 with groups
+    head dim 128 with GQA groups of 4 or 8 (one cp.async stage) or 3 (six warps, so a tile
+    holds whole groups), head dim 256 with groups
     of 4 or 8 (the (8, 2, 256) list), and head dim 512 with groups of 4 or 8 (two warps per
     block of rows, each accumulating half of O), each with at most 8 KV heads.
     """
@@ -93,6 +113,8 @@ def variants(heads):
         group = h // hk if 0 < hk <= 8 and h % hk == 0 else 0
         if d == 128 and group in (4, 8):
             found = dict(warps=4, mt=1, bn=64, qreg=True, stages=1)
+        elif d == 128 and group == 3:
+            found = dict(warps=6, mt=1, bn=64, qreg=True, stages=1)
         elif d == 256 and group in (4, 8):
             found = TUNED[(8, 2, 256)]
         elif d == 512 and group in (4, 8):
@@ -111,7 +133,7 @@ def rows_per_tile(heads, cfg):
     return 16 * cfg["mt"] * (cfg["warps"] // cfg.get("ds", 1)) // (h // hk)
 
 
-def param_types(heads, window=0):
+def param_types(heads, window=0, *, position_bias=None, log_scale=None, sink=False):
     """Parameter types with symbolic token counts ``n``, ``nk`` and request count ``batch``."""
     h, hk, d = heads
     n, nk, batch = (tirx.Var(name, "int64") for name in ("n", "nk", "batch"))
@@ -126,8 +148,13 @@ def param_types(heads, window=0):
         ir.PrimType("int32"),
         ir.PrimType("float32"),
     ]
-    if window:
+    if window or position_bias or log_scale:
         types += [txl.Tensor((n,), "int32"), txl.Tensor((batch,), "int32")]
+    if position_bias:
+        d_rel, extent = position_bias
+        types += [txl.Tensor((n, h, d_rel), "float16"), txl.Tensor((d_rel, extent), "float16")]
+    if sink:
+        types += [txl.Tensor((n, h), "float16")]
     return types
 
 
@@ -177,6 +204,34 @@ def _exp2(x):
     return r
 
 
+def _half(bits):
+    return txl.cast(txl.reinterpret(bits, ty="float16"), "float32")
+
+
+def _ldg_half(ptr):
+    bits = txl.local_scalar("uint16")
+    txl.ptx.ld.global_.b16(bits, ptr)
+    return _half(bits)
+
+
+def _lds_half(ptr):
+    bits = txl.local_scalar("uint16")
+    txl.ptx.ld.shared.b16(bits, ptr)
+    return _half(bits)
+
+
+def _load_halves(tensor, index, count):
+    """``count`` (a multiple of 8) FP16 values from ``tensor[*index, 0:count]`` as FP32 locals."""
+    words = [txl.local_scalar("uint32") for _ in range(count // 2)]
+    for i in range(0, count // 2, 4):
+        txl.ptx.ld.global_.v4.b32(*words[i : i + 4], tensor.ptr_to([*index, 2 * i]))
+    values = []
+    for word in words:
+        for half in (txl.cast(word, "uint16"), txl.cast(word >> txl.uint32(16), "uint16")):
+            values.append(txl.local_scalar("float32", _half(half)))
+    return values
+
+
 def _pack(lo, hi):
     r = txl.local_scalar("uint32")
     txl.ptx.cvt.rn.f16x2.f32(r, hi, lo)
@@ -198,16 +253,34 @@ def _ldsm(ptr, trans=False):
     return w
 
 
-def make_kernel(heads, cfg, *, window=0, types=None, backend_config=None):
+def make_kernel(
+    heads,
+    cfg,
+    *,
+    window=0,
+    position_bias=None,
+    log_scale=None,
+    sink=False,
+    types=None,
+    backend_config=None,
+):
     """Trace one configuration for ``heads = (query heads, KV heads, head dim)``.
 
-    ``types`` overrides the parameter types of ``param_types`` (same order and arity), so a
-    caller can trace the kernel against its own tensor layouts. ``backend_config`` selects the
-    CUDA architecture; without one, it is resolved from the visible GPU.
+    ``window``, ``position_bias``, ``log_scale`` and ``sink`` are the trace-time options of the
+    module contract. ``types`` overrides the parameter types of ``param_types`` (same order and
+    arity), so a caller can trace the kernel against its own tensor layouts.
+    ``backend_config`` selects the CUDA architecture; without one, it is resolved from the
+    visible GPU.
     """
     h, hk, d = heads
+    options = dict(position_bias=position_bias, log_scale=log_scale, sink=sink)
     if types is None:
-        types = param_types(heads, window)
+        types = param_types(heads, window, **options)
+    if position_bias:
+        d_rel, extent = position_bias
+        if d_rel % 8 or extent % 8:
+            raise ValueError("position_bias needs d_rel and extent that are multiples of 8")
+    has_sink = sink
     G = h // hk
     W, MT, BN, QREG = cfg["warps"], cfg["mt"], cfg["bn"], cfg["qreg"]
     S = cfg.get("stages", 2)
@@ -223,7 +296,22 @@ def make_kernel(heads, cfg, *, window=0, types=None, backend_config=None):
     DT = d // 8  # n-tiles of O
     DTW = DT // DS  # n-tiles of O per warp
 
-    def prefill(q, qp, k, v, kp, out, lse, causal, sm_scale, qpos=None, kpos=None):
+    def prefill(
+        q,
+        qp,
+        k,
+        v,
+        kp,
+        out,
+        lse,
+        causal,
+        sm_scale,
+        qpos=None,
+        kpos=None,
+        relative=None,
+        table=None,
+        sink=None,
+    ):
         batch = qp.shape[0] - 1
         tiles = (q.shape[0] + P - 1) // P + batch
         txl.device_entry(
@@ -239,6 +327,8 @@ def make_kernel(heads, cfg, *, window=0, types=None, backend_config=None):
         sq = pool.alloc((BM, d), "float16", align=128)
         sk = pool.alloc((S * BN, d), "float16", align=128)
         sv = pool.alloc((S * BN, d), "float16", align=128)
+        if position_bias:
+            st = pool.alloc((d_rel, extent), "float16", align=128)
 
         # ---- locate (request, position block) of this tile: request-major,
         # heaviest (last) position block first inside each request.
@@ -368,6 +458,18 @@ def make_kernel(heads, cfg, *, window=0, types=None, backend_config=None):
                 else:
                     with txl.if_(cond), txl.then_():
                         issue()
+            if position_bias:
+                # The whole bias table, row-major like the parameter.
+                width = extent // 8
+                for off in range(0, d_rel * width, T):
+                    vec = tid + off
+                    src = table.ptr_to([vec // width, vec % width * 8])
+                    dst = st.ptr_to([vec // width, vec % width * 8])
+                    if (d_rel * width) % T:
+                        with txl.if_(vec < d_rel * width), txl.then_():
+                            txl.ptx.cp.async_.cg.shared.global_(dst, src, 16, 16)
+                    else:
+                        txl.ptx.cp.async_.cg.shared.global_(dst, src, 16, 16)
             txl.ptx.cp.async_.commit_group()
 
             def load_kv(buf, src_t, it, slot):
@@ -381,9 +483,17 @@ def make_kernel(heads, cfg, *, window=0, types=None, backend_config=None):
                     row = ks + tirx.if_then_else(valid, key, 0).astype("int64")
                     src = src_t.ptr_to([row, kh, ch * 8])
                     dst = buf.ptr_to([slot * BN + r, (ch ^ (r % 8)) * 8])
-                    txl.ptx.cp.async_.cg.shared.global_(
-                        dst, src, 16, txl.cast(tirx.if_then_else(valid, 16, 0), "uint32")
-                    )
+
+                    def issue():
+                        txl.ptx.cp.async_.cg.shared.global_(
+                            dst, src, 16, txl.cast(tirx.if_then_else(valid, 16, 0), "uint32")
+                        )
+
+                    if (BN * CH) % T:
+                        with txl.if_(vec < BN * CH), txl.then_():
+                            issue()
+                    else:
+                        issue()
                 txl.ptx.cp.async_.commit_group()
 
             with txl.if_(ntile > t0), txl.then_():
@@ -399,8 +509,47 @@ def make_kernel(heads, cfg, *, window=0, types=None, backend_config=None):
                 dsl = warp // RG
             g, t4 = lane // 4, lane % 4
 
+            def row_of(mt, hr):
+                """Position in the request, token row and query head of thread row (mt, hr)."""
+                r = rowbase + mt * 16 + g + hr * 8
+                pos = p0 + r // G
+                return (
+                    pos,
+                    qs + tirx.if_then_else(pos < pend, pos, 0).astype("int64"),
+                    kh * G + r % G,
+                )
+
+            # Per-row options: the base-2 scale of the scores, the relative states and the sink.
+            row_scale = [[scale, scale] for _ in range(MT)]
+            if position_bias or log_scale:
+                first = txl.local_scalar("int32", _ld32(qpos, qs))
+                unit = LOG2E if position_bias else scale
+                row_scale = [[unit, unit] for _ in range(MT)]
+            if log_scale:
+                alpha, floor = log_scale
+                for mt in range(MT):
+                    for hr in range(2):
+                        ratio = txl.cast(first + row_of(mt, hr)[0] + 1, "float32") / floor
+                        tau = 1.0 + alpha * math.log(2) * tirx.log2(tirx.max(ratio, 1.0))
+                        row_scale[mt][hr] = txl.local_scalar("float32", tau * unit)
+            if position_bias:
+                # The key at column ``col`` sits ``origin + pos - col`` positions before row pos.
+                origin = txl.local_scalar("int32", first - _ld32(kpos, fb))
+                rel_r = [
+                    [_load_halves(relative, row_of(mt, hr)[1:], d_rel) for hr in range(2)]
+                    for mt in range(MT)
+                ]
+            m_init = [[-math.inf, -math.inf] for _ in range(MT)]
+            if has_sink:
+                for mt in range(MT):
+                    for hr in range(2):
+                        value = _ldg_half(sink.ptr_to(list(row_of(mt, hr)[1:])))
+                        m_init[mt][hr] = txl.local_scalar("float32", value * LOG2E)
+
             # per-thread state: for each m-tile two rows (g, g+8)
-            m_i = [[txl.local_scalar("float32", -math.inf) for _ in range(2)] for _ in range(MT)]
+            m_i = [
+                [txl.local_scalar("float32", m_init[mt][hr]) for hr in range(2)] for mt in range(MT)
+            ]
             l_i = [[txl.local_scalar("float32", 0.0) for _ in range(2)] for _ in range(MT)]
             o = [
                 [[txl.local_scalar("float32", 0.0) for _ in range(4)] for _ in range(DTW)]
@@ -478,6 +627,28 @@ def make_kernel(heads, cfg, *, window=0, types=None, backend_config=None):
                         for mt in range(MT):
                             _mma(s[mt][2 * np_], af[mt], bw[0], bw[1])
                             _mma(s[mt][2 * np_ + 1], af[mt], bw[2], bw[3])
+                if position_bias:
+                    for mt in range(MT):
+                        for nt in range(NT):
+                            for e in range(4):
+                                txl.assign(s[mt][nt][e], s[mt][nt][e] * sm_scale)
+                    # Rows see the keys of this tile from at least ``nearest`` positions away.
+                    nearest = origin + p0 - (it * BN + BN - 1)
+                    with txl.if_(nearest < extent), txl.then_():
+                        for mt in range(MT):
+                            for hr in range(2):
+                                pos = row_of(mt, hr)[0]
+                                for nt in range(NT):
+                                    for e in range(2):
+                                        distance = origin + pos - (it * BN + nt * 8 + t4 * 2 + e)
+                                        index = tirx.min(tirx.max(distance, 0), extent - 1)
+                                        bias = txl.local_scalar("float32", 0.0)
+                                        for j in range(d_rel):
+                                            term = _lds_half(st.ptr_to([j, index]))
+                                            txl.assign(bias, bias + rel_r[mt][hr][j] * term)
+                                        inside = (distance >= 0) & (distance < extent)
+                                        x = s[mt][nt][hr * 2 + e]
+                                        txl.assign(x, x + tirx.if_then_else(inside, bias, 0.0))
                 pf = []
                 for mt in range(MT):
                     alphas = []
@@ -498,7 +669,8 @@ def make_kernel(heads, cfg, *, window=0, types=None, backend_config=None):
                                     txl.assign(mx, tirx.max(mx, s[mt][nt][hr * 2 + e]))
                         for delta in (1, 2):
                             txl.assign(mx, tirx.max(mx, _shfl_bfly(mx, delta)))
-                        mnew = txl.local_scalar("float32", tirx.max(m_i[mt][hr], mx * scale))
+                        rscale = row_scale[mt][hr]
+                        mnew = txl.local_scalar("float32", tirx.max(m_i[mt][hr], mx * rscale))
                         muse = txl.local_scalar(
                             "float32", tirx.if_then_else(mnew == -math.inf, 0.0, mnew)
                         )
@@ -508,7 +680,7 @@ def make_kernel(heads, cfg, *, window=0, types=None, backend_config=None):
                         for nt in range(NT):
                             for e in range(2):
                                 x = s[mt][nt][hr * 2 + e]
-                                txl.assign(x, _exp2(x * scale - muse))
+                                txl.assign(x, _exp2(x * rscale - muse))
                                 txl.assign(rs, rs + x)
                         txl.assign(l_i[mt][hr], l_i[mt][hr] * alpha + rs)
                         alphas.append(alpha)
@@ -569,6 +741,8 @@ def make_kernel(heads, cfg, *, window=0, types=None, backend_config=None):
                     den = l_i[mt][hr]
                     for delta in (1, 2):
                         txl.assign(den, den + _shfl_bfly(den, delta))
+                    if has_sink:
+                        txl.assign(den, den + _exp2(m_init[mt][hr] - m_i[mt][hr]))
                     inv = txl.local_scalar("float32", tirx.if_then_else(den > 0.0, 1.0 / den, 0.0))
                     r = rowbase + mt * 16 + g + hr * 8
                     for dt in range(DTW):
@@ -597,11 +771,18 @@ def make_kernel(heads, cfg, *, window=0, types=None, backend_config=None):
                         out.ptr_to([qs + pos.astype("int64"), kh * G + r % G, ch * 8]), *w
                     )
 
-    # The tracer reads the kernel parameters from the signature; a window adds positions.
-    names = _PARAMS + (_WINDOW_PARAMS if window else ())
+    # The tracer reads the kernel parameters from the signature; the options add theirs, passed
+    # by name.
+    names = _PARAMS + _extra_params(window, **options)
     prefill.__signature__ = inspect.Signature(
         [
-            inspect.Parameter(name, inspect.Parameter.POSITIONAL_OR_KEYWORD, annotation=ty)
+            inspect.Parameter(
+                name,
+                inspect.Parameter.POSITIONAL_OR_KEYWORD
+                if name in _PARAMS
+                else inspect.Parameter.KEYWORD_ONLY,
+                annotation=ty,
+            )
             for name, ty in zip(names, types, strict=True)
         ]
     )
@@ -614,20 +795,32 @@ def _body_over(fn, params):
     return tvm_ffi.structural_mutate(fn.body, [(ir.Var, lambda var, _: subst.get(var, var))])
 
 
-def get_kernel(q_heads, kv_heads, head_dim, window=0, *, backend_config=None, **kwargs):
+def get_kernel(
+    q_heads,
+    kv_heads,
+    head_dim,
+    window=0,
+    *,
+    position_bias=None,
+    log_scale=None,
+    sink=False,
+    backend_config=None,
+    **kwargs,
+):
     """The tuned kernel for one head geometry, dispatching between its configurations.
 
     Parameters follow the module contract: ``(q, qo_indptr, k, v, kv_indptr, out, lse,
-    causal, sm_scale[, q_pos, kv_pos])``. A geometry with several configurations picks one
-    per launch by its CTA count.
+    causal, sm_scale[, q_pos, kv_pos][, relative, table][, sink])``. A geometry with several
+    configurations picks one per launch by its CTA count.
     """
     heads = (q_heads, kv_heads, head_dim)
     chosen = variants(heads)
     if chosen is None:
         raise ValueError(f"no flash_attention2 configuration for heads {heads}")
-    types = param_types(heads, window)
+    options = dict(position_bias=position_bias, log_scale=log_scale, sink=sink)
+    types = param_types(heads, window, **options)
     base = make_kernel(
-        heads, chosen[-1][1], window=window, types=types, backend_config=backend_config
+        heads, chosen[-1][1], window=window, **options, types=types, backend_config=backend_config
     )
     if len(chosen) == 1:
         return base
@@ -637,7 +830,9 @@ def get_kernel(q_heads, kv_heads, head_dim, window=0, *, backend_config=None, **
     for thresh, cfg in reversed(chosen[:-1]):
         tile = rows_per_tile(heads, cfg)
         ctas = ((n + tile - 1) // tile + batch) * kv_heads
-        variant = make_kernel(heads, cfg, window=window, types=types, backend_config=backend_config)
+        variant = make_kernel(
+            heads, cfg, window=window, **options, types=types, backend_config=backend_config
+        )
         body = ir.If(ctas >= thresh, _body_over(variant, params), body)
     return tirx.Function(params, body, attrs=base.attrs)
 
@@ -665,7 +860,7 @@ _MANY = (1, 63, 64, 65, 130) * 8
 _LONG = (1500,) * 11
 
 
-def _config(model, heads, window, case, qo_lens, kv_lens=None, causal=True):
+def _config(model, heads, window, case, qo_lens, kv_lens=None, causal=True, **options):
     h, hk, d = heads
     return {
         "label": f"{model}_h{h}_kv{hk}_d{d}{f'_w{window}' if window else ''}_{case}",
@@ -676,6 +871,7 @@ def _config(model, heads, window, case, qo_lens, kv_lens=None, causal=True):
         "qo_lens": qo_lens,
         "kv_lens": kv_lens,
         "causal": causal,
+        **options,
     }
 
 
@@ -697,20 +893,59 @@ for _model, _heads, _window in _MODELS:
 # fewer keys than queries: the first rows of a causal request see no key
 CONFIGS.append(_config("qwen3", (16, 8, 128), 0, "short_kv", (64, 513), (1, 500)))
 
+# Inkling-2-Mini: GQA groups of 3, a position bias over 1024 positions and sinks. Its sliding
+# layers see 1024 positions; its global layers scale scores by position, here from position 256
+# on (8192 in the model) so that short requests reach it.
+_INKLING = (24, 8, 128)
+_INKLING_SLIDING = dict(position_bias=(16, 1024), sink=True)
+_INKLING_GLOBAL = dict(position_bias=(16, 1024), log_scale=(0.1, 256.0), sink=True)
+CONFIGS += [
+    _config("inkling", _INKLING, 0, "mixed", _MIXED),
+    _config("inkling_sliding", _INKLING, 1024, "mixed", _MIXED, **_INKLING_SLIDING),
+    _config("inkling_sliding", _INKLING, 1024, "many", _MANY, **_INKLING_SLIDING),
+    _config(
+        "inkling_sliding",
+        _INKLING,
+        1024,
+        "prefix",
+        (1, 64, 513),
+        (100, 64, 1500),
+        **_INKLING_SLIDING,
+    ),
+    _config("inkling_global", _INKLING, 0, "mixed", _MIXED, **_INKLING_GLOBAL),
+    _config("inkling_global", _INKLING, 0, "short_kv", (64, 513), (1, 500), **_INKLING_GLOBAL),
+]
+
 BENCH_CONFIGS = []
-for _model, _heads, _window in _MODELS:
+for _model, _heads, _window, _options in (
+    *((*_m, {}) for _m in _MODELS),
+    ("inkling", _INKLING, 0, {}),
+    ("inkling_sliding", _INKLING, 1024, _INKLING_SLIDING),
+    ("inkling_global", _INKLING, 0, _INKLING_GLOBAL),
+):
     BENCH_CONFIGS += [
-        _config(_model, _heads, _window, "1x1024", (1024,)),
-        _config(_model, _heads, _window, "1x4096", (4096,)),
-        _config(_model, _heads, _window, "8x512", (512,) * 8),
-        _config(_model, _heads, _window, "mixed", _MIXED),
+        _config(_model, _heads, _window, "1x1024", (1024,), **_options),
+        _config(_model, _heads, _window, "1x4096", (4096,), **_options),
+        _config(_model, _heads, _window, "8x512", (512,) * 8, **_options),
+        _config(_model, _heads, _window, "mixed", _MIXED, **_options),
     ]
 
 
 def prepare_data(
-    q_heads, kv_heads, head_dim, qo_lens, kv_lens=None, causal=True, window=0, **kwargs
+    q_heads,
+    kv_heads,
+    head_dim,
+    qo_lens,
+    kv_lens=None,
+    causal=True,
+    window=0,
+    position_bias=None,
+    log_scale=None,
+    sink=False,
+    **kwargs,
 ):
-    """Packed requests with random FP16 Q/K/V and NaN-filled outputs.
+    """Packed requests with random FP16 Q/K/V and NaN-filled outputs, and the relative states,
+    bias table and sinks of the options.
 
     Request ``b`` holds keys at positions ``kv_pos[b] + j`` and its queries at the last
     ``qlen`` of those positions.
@@ -740,17 +975,27 @@ def prepare_data(
         "q_pos": q_pos,
         "kv_pos": kv_pos,
     }
+    if position_bias:
+        d_rel, extent = position_bias
+        data["rel"] = torch.randn(n, q_heads, d_rel, dtype=torch.float16)
+        data["table"] = (torch.randn(d_rel, extent) * 0.3).to(torch.float16)
+    if sink:
+        data["sink"] = torch.randn(n, q_heads, dtype=torch.float16)
     data = {name: value.cuda() for name, value in data.items()}
     data["causal"] = int(causal)
     data["sm_scale"] = head_dim**-0.5
     return data
 
 
-def _kernel_args(data, window):
+def _kernel_args(data, window, position_bias=None, log_scale=None, sink=False):
     args = [data[name] for name in ("q", "qo_indptr", "k", "v", "kv_indptr", "out", "lse")]
     args += [data["causal"], data["sm_scale"]]
-    if window:
+    if window or position_bias or log_scale:
         args += [data["q_pos"], data["kv_pos"]]
+    if position_bias:
+        args += [data["rel"], data["table"]]
+    if sink:
+        args += [data["sink"]]
     return args
 
 
@@ -770,9 +1015,50 @@ def _visible(data, b, window):
     return visible
 
 
-def reference(data, window=0):
+def _reference_with_options(data, window, position_bias, log_scale, sink):
+    """FP32 attention per request with the position bias, log scaling and sinks."""
+    q, k, v = data["q"], data["k"], data["v"]
+    group = q.shape[1] // k.shape[1]
+    qo, kv = data["qo_indptr"].tolist(), data["kv_indptr"].tolist()
+    out = torch.empty(q.shape, dtype=torch.float32, device=q.device)
+    lse = torch.empty(q.shape[:2], dtype=torch.float32, device=q.device)
+    for b in range(len(qo) - 1):
+        rows = slice(qo[b], qo[b + 1])
+        qb = q[rows].float().transpose(0, 1)
+        kb, vb = (
+            t[kv[b] : kv[b + 1]].float().repeat_interleave(group, 1).transpose(0, 1) for t in (k, v)
+        )
+        scores = (qb @ kb.transpose(1, 2)) * data["sm_scale"]
+        q_pos = data["q_pos"][rows].long()
+        if position_bias:
+            _, extent = position_bias
+            key_pos = data["kv_pos"][b].long() + torch.arange(kb.shape[1], device=q.device)
+            distance = q_pos[:, None] - key_pos[None, :]
+            inside = (distance >= 0) & (distance < extent)
+            table = data["table"].float()[:, distance.clamp(0, extent - 1)]  # [d_rel, qlen, klen]
+            bias = torch.einsum("ihr,rij->hij", data["rel"][rows].float(), table)
+            scores = scores + bias * inside
+        if log_scale:
+            alpha, floor = log_scale
+            tau = 1 + alpha * torch.log(((q_pos.float() + 1) / floor).clamp(min=1.0))
+            scores = scores * tau[None, :, None]
+        visible = _visible(data, b, window)
+        scores = scores.masked_fill(~visible, -math.inf)
+        if sink:
+            scores = torch.cat([scores, data["sink"][rows].float().T[..., None]], -1)
+        lb = scores.logsumexp(-1) * LOG2E
+        probs = scores.softmax(-1).nan_to_num(0.0)[..., : kb.shape[1]]
+        out[rows] = (probs @ vb).transpose(0, 1)
+        lse[rows] = lb.T.nan_to_num(EMPTY_LSE, neginf=EMPTY_LSE)
+    return out, lse
+
+
+def reference(data, window=0, position_bias=None, log_scale=None, sink=False):
     """FP32 SDPA per request: (out [n, h, d] FP32, base-2 lse [n, h])."""
     from torch.nn.attention import SDPBackend, sdpa_kernel
+
+    if position_bias or log_scale or sink:
+        return _reference_with_options(data, window, position_bias, log_scale, sink)
 
     q, k, v = data["q"], data["k"], data["v"]
     group = q.shape[1] // k.shape[1]
@@ -805,19 +1091,25 @@ def run_test(
     kv_lens=None,
     causal=True,
     window=0,
+    position_bias=None,
+    log_scale=None,
+    sink=False,
     *,
     backend_config=None,
     **kwargs,
 ):
-    """Compile, run and check against FP32 SDPA."""
+    """Compile, run and check against FP32 attention."""
     from tirx_kernels.runner import compile_kernel
 
-    data = prepare_data(q_heads, kv_heads, head_dim, qo_lens, kv_lens, causal, window)
-    kernel = get_kernel(q_heads, kv_heads, head_dim, window, backend_config=backend_config)
+    options = dict(position_bias=position_bias, log_scale=log_scale, sink=sink)
+    data = prepare_data(q_heads, kv_heads, head_dim, qo_lens, kv_lens, causal, window, **options)
+    kernel = get_kernel(
+        q_heads, kv_heads, head_dim, window, **options, backend_config=backend_config
+    )
     ex = compile_kernel(kernel, backend_config=backend_config)
-    ex(*_kernel_args(data, window))
+    ex(*_kernel_args(data, window, **options))
     torch.cuda.synchronize()
-    ref_out, ref_lse = reference(data, window)
+    ref_out, ref_lse = reference(data, window, **options)
     torch.testing.assert_close(data["out"].float(), ref_out, rtol=0.002, atol=0.001)
     torch.testing.assert_close(data["lse"], ref_lse, rtol=0.0001, atol=0.00005)
 
@@ -831,6 +1123,7 @@ def prepare_bench(*, backend_config=None, **kwargs: Any):
         kwargs["kv_heads"],
         kwargs["head_dim"],
         kwargs.get("window", 0),
+        **_options(kwargs),
         backend_config=backend_config,
     )
     state = {
@@ -881,19 +1174,28 @@ def _torch_sdpa(data, window):
     return run
 
 
+def _options(config):
+    return {name: config.get(name) for name in ("position_bias", "log_scale", "sink")}
+
+
 def run_gpu(prepared, *, warmup=None, repeat=None, timer=None, backend_config=None, **kwargs):
     """Allocate and measure after GPU assignment."""
     cfg = prepared["config"]
     window = cfg.get("window", 0)
     data = prepare_data(**cfg)
-    args = _kernel_args(data, window)
+    options = _options(cfg)
+    args = _kernel_args(data, window, **options)
     ex = prepared["executable"]
-    try:
-        import flashinfer  # noqa: F401
+    if any(options.values()):
+        # The references have no position bias, log scaling or sinks.
+        references = {}
+    else:
+        try:
+            import flashinfer  # noqa: F401
 
-        references = {"flashinfer": lambda: _flashinfer(data, window)}
-    except ImportError:
-        references = {"torch_sdpa": lambda: _torch_sdpa(data, window)}
+            references = {"flashinfer": lambda: _flashinfer(data, window)}
+        except ImportError:
+            references = {"torch_sdpa": lambda: _torch_sdpa(data, window)}
     return bench(
         {"tirx": lambda: ex(*args)},
         references=references,
@@ -916,6 +1218,9 @@ def run_bench(
     repeat=None,
     timer=None,
     *,
+    position_bias=None,
+    log_scale=None,
+    sink=False,
     backend_config=None,
     **kwargs,
 ):
@@ -928,5 +1233,8 @@ def run_bench(
         kv_lens=kv_lens,
         causal=causal,
         window=window,
+        position_bias=position_bias,
+        log_scale=log_scale,
+        sink=sink,
         backend_config=backend_config,
     ).run_gpu(warmup=warmup, repeat=repeat, timer=timer, **kwargs)
