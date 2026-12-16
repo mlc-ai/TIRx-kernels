@@ -110,7 +110,12 @@ def get_kernel(act: str, dtype: str, num_tokens: int, d: int, *, backend_config=
     thor_bf16 = (
         dtype == "bfloat16" and resolve_backend_config(backend_config)["cuda"]["arch"] == "sm_110a"
     )
-    compact_vector_offset = thor_bf16 and num_tokens * (2 * d) < 2**32
+    # Callers may pass a symbolic row count (one kernel for every row count); the compact
+    # offsets need a static bound, so a symbolic count keeps the int64 offsets.
+    static_tokens = num_tokens if isinstance(num_tokens, int) else getattr(num_tokens, "value", None)
+    compact_vector_offset = (
+        thor_bf16 and static_tokens is not None and static_tokens * (2 * d) < 2**32
+    )
 
     def vector_offset(token, idx, stride):
         if compact_vector_offset:
