@@ -793,6 +793,8 @@ def make_kernel(M, N, KDIM, *, backend_config=None):
                             )
                         if no == MMA_N // EPI_TILE - 1:
                             txl.ptx.tcgen05.wait__ld.sync.aligned()
+                            # The release lets the next MMA overwrite what all four warps read.
+                            txl.cuda.warpgroup_sync(1)
                             with txl.if_(tid_in_wg == 0), txl.then_():
                                 tmem_pipe.empty.arrive(
                                     epi_cur.stage, remote=pair_leader_rank, pred=True, count=1
@@ -829,11 +831,12 @@ def make_kernel(M, N, KDIM, *, backend_config=None):
                             reg_all_f32[pair * 2 + 1],
                             reg_all_f32[pair * 2],
                         )
+                    # The release lets the next MMA overwrite what all four warps read.
+                    txl.cuda.warpgroup_sync(1)
                     with txl.if_(tid_in_wg == 0), txl.then_():
                         tmem_pipe.empty.arrive(
                             epi_cur.stage, remote=pair_leader_rank, pred=True, count=1
                         )
-                    txl.cuda.warpgroup_sync(1)
                     for no in range(MMA_N // EPI_TILE):
                         store_epi_chunk(reg_all_bf16_words, no, no * EPI_TILE, MMA_N)
 
