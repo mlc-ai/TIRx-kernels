@@ -241,3 +241,21 @@ def test_tirx_lite_smem_descriptor_uniformity_stays_in_low_level_contract():
 
     assert report.ok
     assert report.func_calls == ()
+
+
+def test_a_shared_expression_is_visited_once():
+    """A chain that uses each value twice has 2**40 paths, and one finding per node."""
+
+    @txl.kernel(check_ir=False)
+    def probe(values: txl.Tensor((txl.int64(),), "int32")):
+        txl.device_entry(launch=txl.cuda.LaunchConfig(grid=1, block=1 * 32))
+
+        value = values[0]
+        for bound in range(40):
+            value = txl.Select(value < bound, value, txl.int32(bound))
+        txl.keep_alive(value)
+
+    with pytest.raises(LowLevelIRContractError) as error:
+        check_low_level_ir(probe.func)
+
+    assert [item.kind for item in error.value.report.violations] == ["buffer_load"]

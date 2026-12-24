@@ -119,17 +119,31 @@ class _LowLevelIRInspector:
         self.address_only_loads: list[LowLevelIRFinding] = []
         self.setmaxnreg_calls: list[LowLevelIRFinding] = []
         self.has_min_blocks_per_sm = False
+        # Python code that uses a value twice gives an expression that shares the node.
+        # Visiting it once per use takes exponential time in a chain of such values.
+        self._visited: set[Any] = set()
 
     def __call__(self, body: tvm_tirx.ir.Stmt) -> None:
         structural_visit(
             body,
             [
-                (tvm_tirx.ir.TensorLoad, self._visit_load),
+                (tvm_tirx.ir.TensorLoad, self._once(self._visit_load)),
                 (tvm_tirx.ir.TensorStore, self._visit_store),
-                (tvm_tirx.ir.Call, self._visit_call),
+                (tvm_tirx.ir.Call, self._once(self._visit_call)),
                 (tvm_tirx.ir.RegionStmt, self._visit_region),
+                (tvm_tirx.ir.Expr, self._once(lambda op, visitor: visitor.default_visit(op))),
             ],
         )
+
+    def _once(self, visit: Any) -> Any:
+        """Skip a node that this function already visited, which has the same findings."""
+
+        def visit_once(op: Any, visitor: Any) -> None:
+            if op not in self._visited:
+                self._visited.add(op)
+                visit(op, visitor)
+
+        return visit_once
 
     def _visit_region(self, op, visitor):
         kernel_attrs = op.attrs.get("cuda.kernel_attrs", {})
