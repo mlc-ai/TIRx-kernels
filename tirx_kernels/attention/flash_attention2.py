@@ -40,6 +40,7 @@ Contract, for ``b`` requests packed along the token axis:
 - ``sink`` (fixed at trace time) adds ``sink [n, h]`` (FP16): each row's softmax gets one more
   term with that logit and a zero value, so a row that sees no key gets a zero output and
   ``lse = sink * log2(e)``.
+- ``dtype = "bfloat16"`` (fixed at trace time) makes every FP16 tensor above BF16.
 
 ``n``, ``nk`` and ``b`` are symbolic. The kernel expects ``b >= 1``, row offsets that are
 multiples of 8 elements, and fewer than 2**31 rows and CTAs.
@@ -81,6 +82,12 @@ TUNED = {
         (1024, dict(warps=8, mt=1, bn=32, qreg=False, stages=1)),
         (0, dict(warps=4, mt=1, bn=32, qreg=False, stages=2)),
     ],
+}
+
+# 16-bit element types: the packed FP32 conversion and the MMA.
+DTYPES = {
+    "float16": ("cvt.rn.f16x2.f32", "mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32"),
+    "bfloat16": ("cvt.rn.bf16x2.f32", "mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32"),
 }
 
 _PARAMS = ("q", "qp", "k", "v", "kp", "out", "lse", "causal", "sm_scale")
@@ -133,17 +140,19 @@ def rows_per_tile(heads, cfg):
     return 16 * cfg["mt"] * (cfg["warps"] // cfg.get("ds", 1)) // (h // hk)
 
 
-def param_types(heads, window=0, *, position_bias=None, log_scale=None, sink=False):
+def param_types(
+    heads, window=0, *, position_bias=None, log_scale=None, sink=False, dtype="float16"
+):
     """Parameter types with symbolic token counts ``n``, ``nk`` and request count ``batch``."""
     h, hk, d = heads
     n, nk, batch = (tirx.Var(name, "int64") for name in ("n", "nk", "batch"))
     types = [
-        txl.Tensor((n, h, d), "float16"),
+        txl.Tensor((n, h, d), dtype),
         txl.Tensor((batch + 1,), "int32"),
-        txl.Tensor((nk, hk, d), "float16"),
-        txl.Tensor((nk, hk, d), "float16"),
+        txl.Tensor((nk, hk, d), dtype),
+        txl.Tensor((nk, hk, d), dtype),
         txl.Tensor((batch + 1,), "int32"),
-        txl.Tensor((n, h, d), "float16"),
+        txl.Tensor((n, h, d), dtype),
         txl.Tensor((n, h), "float32"),
         ir.PrimType("int32"),
         ir.PrimType("float32"),
@@ -152,9 +161,9 @@ def param_types(heads, window=0, *, position_bias=None, log_scale=None, sink=Fal
         types += [txl.Tensor((n,), "int32"), txl.Tensor((batch,), "int32")]
     if position_bias:
         d_rel, extent = position_bias
-        types += [txl.Tensor((n, h, d_rel), "float16"), txl.Tensor((d_rel, extent), "float16")]
+        types += [txl.Tensor((n, h, d_rel), dtype), txl.Tensor((d_rel, extent), dtype)]
     if sink:
-        types += [txl.Tensor((n, h), "float16")]
+        types += [txl.Tensor((n, h), dtype)]
     return types
 
 
@@ -204,42 +213,42 @@ def _exp2(x):
     return r
 
 
-def _half(bits):
-    return txl.cast(txl.reinterpret(bits, ty="float16"), "float32")
+def _half(bits, dtype):
+    return txl.cast(txl.reinterpret(bits, ty=dtype), "float32")
 
 
-def _ldg_half(ptr):
+def _ldg_half(ptr, dtype):
     bits = txl.local_scalar("uint16")
     txl.ptx.ld.global_.b16(bits, ptr)
-    return _half(bits)
+    return _half(bits, dtype)
 
 
-def _lds_half(ptr):
+def _lds_half(ptr, dtype):
     bits = txl.local_scalar("uint16")
     txl.ptx.ld.shared.b16(bits, ptr)
-    return _half(bits)
+    return _half(bits, dtype)
 
 
-def _load_halves(tensor, index, count):
-    """``count`` (a multiple of 8) FP16 values from ``tensor[*index, 0:count]`` as FP32 locals."""
+def _load_halves(tensor, index, count, dtype):
+    """``count`` (a multiple of 8) 16-bit values from ``tensor[*index, 0:count]`` as FP32 locals."""
     words = [txl.local_scalar("uint32") for _ in range(count // 2)]
     for i in range(0, count // 2, 4):
         txl.ptx.ld.global_.v4.b32(*words[i : i + 4], tensor.ptr_to([*index, 2 * i]))
     values = []
     for word in words:
         for half in (txl.cast(word, "uint16"), txl.cast(word >> txl.uint32(16), "uint16")):
-            values.append(txl.local_scalar("float32", _half(half)))
+            values.append(txl.local_scalar("float32", _half(half, dtype)))
     return values
 
 
-def _pack(lo, hi):
+def _pack(lo, hi, dtype):
     r = txl.local_scalar("uint32")
-    txl.ptx.cvt.rn.f16x2.f32(r, hi, lo)
+    txl.ptx[DTYPES[dtype][0]](r, hi, lo)
     return r
 
 
-def _mma(c, a, b0, b1):
-    txl.ptx["mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32"](
+def _mma(c, a, b0, b1, dtype):
+    txl.ptx[DTYPES[dtype][1]](
         c[0], c[1], c[2], c[3], a[0], a[1], a[2], a[3], b0, b1, c[0], c[1], c[2], c[3]
     )
 
@@ -261,21 +270,22 @@ def make_kernel(
     position_bias=None,
     log_scale=None,
     sink=False,
+    dtype="float16",
     types=None,
     backend_config=None,
 ):
     """Trace one configuration for ``heads = (query heads, KV heads, head dim)``.
 
-    ``window``, ``position_bias``, ``log_scale`` and ``sink`` are the trace-time options of the
-    module contract. ``types`` overrides the parameter types of ``param_types`` (same order and
-    arity), so a caller can trace the kernel against its own tensor layouts.
-    ``backend_config`` selects the CUDA architecture; without one, it is resolved from the
-    visible GPU.
+    ``window``, ``position_bias``, ``log_scale``, ``sink`` and ``dtype`` are the trace-time
+    options of the module contract. ``types`` overrides the parameter types of ``param_types``
+    (same order, arity and element types), so a caller can trace the kernel against its own
+    tensor layouts. ``backend_config`` selects the CUDA architecture; without one, it is
+    resolved from the visible GPU.
     """
     h, hk, d = heads
     options = dict(position_bias=position_bias, log_scale=log_scale, sink=sink)
     if types is None:
-        types = param_types(heads, window, **options)
+        types = param_types(heads, window, **options, dtype=dtype)
     if position_bias:
         d_rel, extent = position_bias
         if d_rel % 8 or extent % 8:
@@ -324,11 +334,11 @@ def make_kernel(
         lane, warp, tid = txl.lane_id(), txl.warp_id(), txl.thread_id()
 
         pool = txl.smem_pool()
-        sq = pool.alloc((BM, d), "float16", align=128)
-        sk = pool.alloc((S * BN, d), "float16", align=128)
-        sv = pool.alloc((S * BN, d), "float16", align=128)
+        sq = pool.alloc((BM, d), dtype, align=128)
+        sk = pool.alloc((S * BN, d), dtype, align=128)
+        sv = pool.alloc((S * BN, d), dtype, align=128)
         if position_bias:
-            st = pool.alloc((d_rel, extent), "float16", align=128)
+            st = pool.alloc((d_rel, extent), dtype, align=128)
 
         # ---- locate (request, position block) of this tile: request-major,
         # heaviest (last) position block first inside each request.
@@ -536,14 +546,14 @@ def make_kernel(
                 # The key at column ``col`` sits ``origin + pos - col`` positions before row pos.
                 origin = txl.local_scalar("int32", first - _ld32(kpos, fb))
                 rel_r = [
-                    [_load_halves(relative, row_of(mt, hr)[1:], d_rel) for hr in range(2)]
+                    [_load_halves(relative, row_of(mt, hr)[1:], d_rel, dtype) for hr in range(2)]
                     for mt in range(MT)
                 ]
             m_init = [[-math.inf, -math.inf] for _ in range(MT)]
             if has_sink:
                 for mt in range(MT):
                     for hr in range(2):
-                        value = _ldg_half(sink.ptr_to(list(row_of(mt, hr)[1:])))
+                        value = _ldg_half(sink.ptr_to(list(row_of(mt, hr)[1:])), dtype)
                         m_init[mt][hr] = txl.local_scalar("float32", value * LOG2E)
 
             # per-thread state: for each m-tile two rows (g, g+8)
@@ -625,8 +635,8 @@ def make_kernel(
                         ch = kc * 2 + (lane // 8) % 2
                         bw = _ldsm(sk.ptr_to([key, (ch ^ (key % 8)) * 8]))
                         for mt in range(MT):
-                            _mma(s[mt][2 * np_], af[mt], bw[0], bw[1])
-                            _mma(s[mt][2 * np_ + 1], af[mt], bw[2], bw[3])
+                            _mma(s[mt][2 * np_], af[mt], bw[0], bw[1], dtype)
+                            _mma(s[mt][2 * np_ + 1], af[mt], bw[2], bw[3], dtype)
                 if position_bias:
                     for mt in range(MT):
                         for nt in range(NT):
@@ -644,7 +654,7 @@ def make_kernel(
                                         index = tirx.min(tirx.max(distance, 0), extent - 1)
                                         bias = txl.local_scalar("float32", 0.0)
                                         for j in range(d_rel):
-                                            term = _lds_half(st.ptr_to([j, index]))
+                                            term = _lds_half(st.ptr_to([j, index]), dtype)
                                             txl.assign(bias, bias + rel_r[mt][hr][j] * term)
                                         inside = (distance >= 0) & (distance < extent)
                                         x = s[mt][nt][hr * 2 + e]
@@ -690,10 +700,10 @@ def make_kernel(
                     pf.append(
                         [
                             [
-                                _pack(s[mt][2 * kc][0], s[mt][2 * kc][1]),
-                                _pack(s[mt][2 * kc][2], s[mt][2 * kc][3]),
-                                _pack(s[mt][2 * kc + 1][0], s[mt][2 * kc + 1][1]),
-                                _pack(s[mt][2 * kc + 1][2], s[mt][2 * kc + 1][3]),
+                                _pack(s[mt][2 * kc][0], s[mt][2 * kc][1], dtype),
+                                _pack(s[mt][2 * kc][2], s[mt][2 * kc][3], dtype),
+                                _pack(s[mt][2 * kc + 1][0], s[mt][2 * kc + 1][1], dtype),
+                                _pack(s[mt][2 * kc + 1][2], s[mt][2 * kc + 1][3], dtype),
                             ]
                             for kc in range(BN // 16)
                         ]
@@ -717,8 +727,8 @@ def make_kernel(
                         ch = (dsl * (DTW // 2) + dp) * 2 + lane // 16
                         bw = _ldsm(sv.ptr_to([key, (ch ^ (key % 8)) * 8]), trans=True)
                         for mt in range(MT):
-                            _mma(o[mt][2 * dp], pf[mt][kc], bw[0], bw[1])
-                            _mma(o[mt][2 * dp + 1], pf[mt][kc], bw[2], bw[3])
+                            _mma(o[mt][2 * dp], pf[mt][kc], bw[0], bw[1], dtype)
+                            _mma(o[mt][2 * dp + 1], pf[mt][kc], bw[2], bw[3], dtype)
 
             if window:
                 with txl.serial(tb - t0) as it0:
@@ -747,7 +757,7 @@ def make_kernel(
                     r = rowbase + mt * 16 + g + hr * 8
                     for dt in range(DTW):
                         ch = dsl * DTW + dt
-                        word = _pack(o[mt][dt][hr * 2] * inv, o[mt][dt][hr * 2 + 1] * inv)
+                        word = _pack(o[mt][dt][hr * 2] * inv, o[mt][dt][hr * 2 + 1] * inv, dtype)
                         txl.ptx.st.shared.b32(sq.ptr_to([r, (ch ^ (r % 8)) * 8 + t4 * 2]), word)
                     pos = p0 + r // G
                     first = (t4 == 0) & (pos < pend)
@@ -804,6 +814,7 @@ def get_kernel(
     position_bias=None,
     log_scale=None,
     sink=False,
+    dtype="float16",
     backend_config=None,
     **kwargs,
 ):
@@ -817,7 +828,7 @@ def get_kernel(
     chosen = variants(heads)
     if chosen is None:
         raise ValueError(f"no flash_attention2 configuration for heads {heads}")
-    options = dict(position_bias=position_bias, log_scale=log_scale, sink=sink)
+    options = dict(position_bias=position_bias, log_scale=log_scale, sink=sink, dtype=dtype)
     types = param_types(heads, window, **options)
     base = make_kernel(
         heads, chosen[-1][1], window=window, **options, types=types, backend_config=backend_config
@@ -915,6 +926,13 @@ CONFIGS += [
     _config("inkling_global", _INKLING, 0, "mixed", _MIXED, **_INKLING_GLOBAL),
     _config("inkling_global", _INKLING, 0, "short_kv", (64, 513), (1, 500), **_INKLING_GLOBAL),
 ]
+# BF16: Q in registers, Q in shared memory with split outputs, and every option.
+_BF16 = dict(dtype="bfloat16")
+CONFIGS += [
+    _config("qwen3", (16, 8, 128), 0, "mixed_bf16", _MIXED, **_BF16),
+    _config("gemma4_global", (8, 1, 512), 0, "mixed_bf16", _MIXED, **_BF16),
+    _config("inkling_global", _INKLING, 0, "mixed_bf16", _MIXED, **_INKLING_GLOBAL, **_BF16),
+]
 
 BENCH_CONFIGS = []
 for _model, _heads, _window, _options in (
@@ -942,15 +960,17 @@ def prepare_data(
     position_bias=None,
     log_scale=None,
     sink=False,
+    dtype="float16",
     **kwargs,
 ):
-    """Packed requests with random FP16 Q/K/V and NaN-filled outputs, and the relative states,
+    """Packed requests with random 16-bit Q/K/V and NaN-filled outputs, and the relative states,
     bias table and sinks of the options.
 
     Request ``b`` holds keys at positions ``kv_pos[b] + j`` and its queries at the last
     ``qlen`` of those positions.
     """
     torch.manual_seed(0)
+    dtype = getattr(torch, dtype)
     kv_lens = qo_lens if kv_lens is None else kv_lens
     n, nk = sum(qo_lens), sum(kv_lens)
 
@@ -965,22 +985,22 @@ def prepare_data(
         ]
     )
     data = {
-        "q": torch.randn(n, q_heads, head_dim, dtype=torch.float16),
+        "q": torch.randn(n, q_heads, head_dim, dtype=dtype),
         "qo_indptr": indptr(qo_lens),
-        "k": torch.randn(nk, kv_heads, head_dim, dtype=torch.float16),
-        "v": torch.randn(nk, kv_heads, head_dim, dtype=torch.float16),
+        "k": torch.randn(nk, kv_heads, head_dim, dtype=dtype),
+        "v": torch.randn(nk, kv_heads, head_dim, dtype=dtype),
         "kv_indptr": indptr(kv_lens),
-        "out": torch.full((n, q_heads, head_dim), math.nan, dtype=torch.float16),
+        "out": torch.full((n, q_heads, head_dim), math.nan, dtype=dtype),
         "lse": torch.full((n, q_heads), math.nan, dtype=torch.float32),
         "q_pos": q_pos,
         "kv_pos": kv_pos,
     }
     if position_bias:
         d_rel, extent = position_bias
-        data["rel"] = torch.randn(n, q_heads, d_rel, dtype=torch.float16)
-        data["table"] = (torch.randn(d_rel, extent) * 0.3).to(torch.float16)
+        data["rel"] = torch.randn(n, q_heads, d_rel, dtype=dtype)
+        data["table"] = (torch.randn(d_rel, extent) * 0.3).to(dtype)
     if sink:
-        data["sink"] = torch.randn(n, q_heads, dtype=torch.float16)
+        data["sink"] = torch.randn(n, q_heads, dtype=dtype)
     data = {name: value.cuda() for name, value in data.items()}
     data["causal"] = int(causal)
     data["sm_scale"] = head_dim**-0.5
@@ -1094,6 +1114,7 @@ def run_test(
     position_bias=None,
     log_scale=None,
     sink=False,
+    dtype="float16",
     *,
     backend_config=None,
     **kwargs,
@@ -1102,15 +1123,18 @@ def run_test(
     from tirx_kernels.runner import compile_kernel
 
     options = dict(position_bias=position_bias, log_scale=log_scale, sink=sink)
-    data = prepare_data(q_heads, kv_heads, head_dim, qo_lens, kv_lens, causal, window, **options)
+    data = prepare_data(
+        q_heads, kv_heads, head_dim, qo_lens, kv_lens, causal, window, dtype=dtype, **options
+    )
     kernel = get_kernel(
-        q_heads, kv_heads, head_dim, window, **options, backend_config=backend_config
+        q_heads, kv_heads, head_dim, window, dtype=dtype, **options, backend_config=backend_config
     )
     ex = compile_kernel(kernel, backend_config=backend_config)
     ex(*_kernel_args(data, window, **options))
     torch.cuda.synchronize()
     ref_out, ref_lse = reference(data, window, **options)
-    torch.testing.assert_close(data["out"].float(), ref_out, rtol=0.002, atol=0.001)
+    rtol, atol = (0.002, 0.001) if dtype == "float16" else (0.004, 0.005)
+    torch.testing.assert_close(data["out"].float(), ref_out, rtol=rtol, atol=atol)
     torch.testing.assert_close(data["lse"], ref_lse, rtol=0.0001, atol=0.00005)
 
 
@@ -1124,6 +1148,7 @@ def prepare_bench(*, backend_config=None, **kwargs: Any):
         kwargs["head_dim"],
         kwargs.get("window", 0),
         **_options(kwargs),
+        dtype=kwargs.get("dtype", "float16"),
         backend_config=backend_config,
     )
     state = {
@@ -1155,7 +1180,7 @@ def _flashinfer(data, window):
 
 
 def _torch_sdpa(data, window):
-    """FP16 SDPA, one call per request (the masks are built here, outside the timing)."""
+    """16-bit SDPA, one call per request (the masks are built here, outside the timing)."""
     q, k, v = data["q"], data["k"], data["v"]
     qo, kv = data["qo_indptr"].tolist(), data["kv_indptr"].tolist()
     calls = []
@@ -1221,6 +1246,7 @@ def run_bench(
     position_bias=None,
     log_scale=None,
     sink=False,
+    dtype="float16",
     backend_config=None,
     **kwargs,
 ):
@@ -1236,5 +1262,6 @@ def run_bench(
         position_bias=position_bias,
         log_scale=log_scale,
         sink=sink,
+        dtype=dtype,
         backend_config=backend_config,
     ).run_gpu(warmup=warmup, repeat=repeat, timer=timer, **kwargs)
